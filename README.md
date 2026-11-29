@@ -166,3 +166,7 @@ Prices are server-enforced based on the exact model ID (not editable values subm
 ### Deployment verification
 
 Run `npm test` and `npm run build`, then restart `app.js`. Check the new provider configuration panel, confirm credential masking, save a key first, discover models, then save selected model and budget (pricing auto-populates). Recheck existing mock, HTML, and Chromium probe workflows. A live paid test is **not** performed automatically by installing or running tests. The source POC main/stable `gnznovus/SyndaMorph` remains untouched.
+
+### Provider card regression fix
+
+The React model selector retains the saved model ID while the live catalog is loading, reconciles selected-model pricing when the catalog returns, and derives the displayed read-only rates from the matching model. Saving provider settings no longer depends on a frontend-only pricing object: the backend remains responsible for rejecting unpriced models when paid execution is enabled. This update does not alter the encrypted credential store or enable paid jobs. Validate the selected model remains visible after **Load saved settings**, **Refresh provider models**, and page reload; then save without re-entering the Anthropic key.
