@@ -5,7 +5,7 @@ on:
   pull_request:
 jobs:
   node:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -14,12 +14,18 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - name: Install original Protocol v2 renderer dependencies
-        run: npm install --prefix renderer --no-audit --no-fund
-      - name: Install Chromium for original visual-contract tests
-        run: cd renderer && npx playwright install --with-deps chromium
       - run: npm test
-      - name: Original renderer transport/contract regression
+      - run: npm run build
+  original-renderer:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/playwright:v1.64.1-noble
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned original renderer dependencies
+        run: npm install --prefix renderer --no-audit --no-fund
+      - name: Run original renderer Protocol v2 and real Chromium regressions
         env:
           SYNDAMORPH_RENDERER_TOKEN: "ci-renderer-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           SYNDA_RENDER_TEST_URL: http://127.0.0.1:3000
@@ -33,4 +39,3 @@ jobs:
             sleep .25
           done
           node --test renderer/transport.test.js renderer/inspect.test.js renderer/overlap.test.js
-      - run: npm run build
