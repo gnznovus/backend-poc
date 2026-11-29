@@ -51,11 +51,14 @@ export function createServer() {
       if (url.pathname==='/api/health' && req.method==='GET') return send(res,200,{ok:true,engine:'deterministic-mock',version:1});
       if (url.pathname.startsWith('/api/')) {
         const capability=url.pathname.startsWith('/api/capabilities/');
-        const consumer=capability
+        const legacyJobs=url.pathname==='/api/jobs'||/^\/api\/jobs\/[0-9a-f-]{36}$/.test(url.pathname);
+        const consumer=capability||legacyJobs
           ? authorizeConsumer(req.headers['x-consumer-key'],url.pathname,req.method,consumers)
           : null;
+        const operator=authorized(req.headers['x-api-key']);
         if(capability && !consumer) return send(res,403,{error:'capability_forbidden'});
-        if(!capability && !authorized(req.headers['x-api-key'])) return send(res,401,{error:'unauthorized'});
+        if(legacyJobs && !operator && !consumer) return send(res,403,{error:'job_forbidden'});
+        if(!capability && !legacyJobs && !operator) return send(res,401,{error:'unauthorized'});
         if (url.pathname==='/api/provider/config' && req.method==='GET') {
           try{return send(res,200,getProviderSummary());}
           catch{return send(res,503,{error:'config_unavailable'});}
