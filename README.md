@@ -170,3 +170,9 @@ Run `npm test` and `npm run build`, then restart `app.js`. Check the new provide
 ### Provider card regression fix
 
 The React model selector retains the saved model ID while the live catalog is loading, reconciles selected-model pricing when the catalog returns, and derives the displayed read-only rates from the matching model. Saving provider settings no longer depends on a frontend-only pricing object: the backend remains responsible for rejecting unpriced models when paid execution is enabled. This update does not alter the encrypted credential store or enable paid jobs. Validate the selected model remains visible after **Load saved settings**, **Refresh provider models**, and page reload; then save without re-entering the Anthropic key.
+
+### First live Haiku 5.5 failure investigation
+
+The first live paid test ended at Source Intake with `provider_request_failed` before any role output. The original API client hard-coded `temperature: 0`; Haiku 5.5 does not accept non-default sampling overrides. The request now omits the sampling parameter, and HTTP failures are mapped to sanitized categories (invalid request, authentication, billing, permission, unavailable model, rate limit, upstream unavailable), without exposing response bodies or credentials. Tests cover this request shape and error categorization without paid calls.
+
+After Plesk pulls the patch: run `npm test`, `npm run build` if desired (this change is backend-only), restart Node.js, and verify the saved configuration remains intact. **Do not blind-retry paid jobs**: the original failing request's HTTP status was not logged. Retry one controlled fixture only after confirming the regression suite and explicit approval of additional provider spend. If another error occurs, report its sanitized code; it is not evidence the previous error's cause was confirmed.
