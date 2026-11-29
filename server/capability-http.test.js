@@ -44,10 +44,9 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
     assert.equal(body.events,0);
     // Missing identity rejects before any provider invocation.
     const generation='/api/capabilities/ai/generate';
-    const generationBody=JSON.stringify({system:'a',input:'b',maxTokens:1});
-    const submit=(id)=>fetch('http://127.0.0.1:'+address.port+generation,{
+    const submit=(id,maxTokens=1)=>fetch('http://127.0.0.1:'+address.port+generation,{
       method:'POST',headers:{'X-Consumer-Key':consumer,'Content-Type':'application/json',
-        ...(id?{'X-Request-Id':id}:{})},body:generationBody
+        ...(id?{'X-Request-Id':id}:{})},body:JSON.stringify({system:'a',input:'b',maxTokens})
     });
     assert.equal((await submit(null)).status,400);
     const id='34e28e77-4b21-49c9-8b90-f298c705f025';
@@ -69,7 +68,7 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
     assert.equal((await configure({enabled:true})).status,200);
     // This request exceeds the conservative consumer quota of 0.00001 USD.
     const quotaId='e3c57245-3c42-4b27-98d1-4dfd11b7fbca';
-    const exhausted=await submit(quotaId);
+    const exhausted=await submit(quotaId,50000);
     assert.equal(exhausted.status,429);
     assert.equal((await exhausted.json()).error,'consumer_quota_exceeded');
     assert.equal(fs.existsSync(path.join(dir,'quota','wordpress_poc',
