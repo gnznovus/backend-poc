@@ -37,6 +37,8 @@ const packages={
   'libplc4.so':['libnspr4'],
   'libplds4.so':['libnspr4'],
   'libcups.so.2':['libcups2t64','libcups2'],
+  'libavahi-common.so.3':['libavahi-common3'],
+  'libavahi-client.so.3':['libavahi-client3'],
   'libdbus-1.so.3':['libdbus-1-3'],
   'libpango-1.0.so.0':['libpango-1.0-0'],
   'libpangocairo-1.0.so.0':['libpangocairo-1.0-0'],
