@@ -12,15 +12,21 @@ const local=path.join(root,'.local-browser-libs');
 const mode=process.argv[2];
 const exec=(bin,args,options={})=>spawnSync(bin,args,{encoding:'utf8',timeout:90000,maxBuffer:1024*1024,...options});
 function failed(message){console.error(message);process.exitCode=1;}
-async function walk(dir,files=[]) {
+async function walk(dir,prefix,files=[]) {
   for(const entry of await readdir(dir,{withFileTypes:true})){
     const name=path.join(dir,entry.name);
-    if(entry.isDirectory()) await walk(name,files);
-    else if(entry.name.startsWith('libatk-1.0.so.')) files.push(name);
+    if(entry.isDirectory()) await walk(name,prefix,files);
+    else if(entry.name.startsWith(prefix)) files.push(name);
   }
   return files;
 }
-async function install(){
+async function install(kind){
+  const packageSet = {
+    atk: {packages:['libatk1.0-0t64','libatk1.0-0'], prefix:'libatk-1.0.so.'},
+    bridge: {packages:['libatk-bridge2.0-0t64','libatk-bridge2.0-0'], prefix:'libatk-bridge-2.0.so.'}
+  };
+  const selected=packageSet[kind];
+  if(!selected)return failed('Unsupported library selection.');
   if(process.platform!=='linux') return failed('This diagnostic requires Linux.');
   let osRelease='';
   try {osRelease=await readFile('/etc/os-release','utf8');}catch {return failed('Cannot identify Linux distribution.');}
@@ -29,13 +35,13 @@ async function install(){
   for(const binary of ['apt-cache','apt-get','dpkg-deb']){
     const found=exec('which',[binary]);if(found.status!==0)return failed('Missing '+binary+'; cannot use distro packages.');
   }
-  const candidates=['libatk1.0-0t64','libatk1.0-0'];
+  const candidates=selected.packages;
   let pkg=null;
   for(const candidate of candidates){
     const info=exec('apt-cache',['policy',candidate]);
     if(info.status===0 && /^\s*Candidate:\s*(?!\(none\))\S+/m.test(info.stdout)){pkg=candidate;break;}
   }
-  if(!pkg)return failed('No available ATK package in configured apt lists. No files changed.');
+  if(!pkg)return failed('No available package for ${kind} in configured apt lists. No files changed.');
   await mkdir(local,{recursive:true});
   const tmp=await mkdtemp(path.join(os.tmpdir(),'syndamorph-atk-'));
   try {
@@ -46,8 +52,8 @@ async function install(){
     const extraction=path.join(tmp,'extracted');await mkdir(extraction);
     const unpacked=exec('dpkg-deb',['--extract',path.join(tmp,deb),extraction]);
     if(unpacked.status!==0)return failed('Package extraction failed: '+unpacked.stderr.slice(-600));
-    const files=await walk(extraction);
-    if(!files.length)return failed('ATK library not found in package.');
+    const files=await walk(extraction,selected.prefix);
+    if(!files.length)return failed('Expected '+selected.prefix+' library not found in package.');
     const copied=[];
     for(const file of files){
       const source=await realpath(file);
@@ -55,7 +61,7 @@ async function install(){
       await copyFile(source,target);
       copied.push(path.basename(file));
     }
-    console.log(JSON.stringify({ok:true,sourcePackage:pkg,localPath:local,copied:[...new Set(copied)]},null,2));
+    console.log(JSON.stringify({ok:true,sourcePackage:pkg,library:kind,localPath:local,copied:[...new Set(copied)]},null,2));
     console.log('Next Plesk npm command: run browser:local:probe');
   } finally {await rm(tmp,{recursive:true,force:true});}
 }
@@ -69,6 +75,6 @@ function probe(){
   if(result.stderr)process.stderr.write(result.stderr);
   process.exitCode=result.status===null?1:result.status;
 }
-if(mode==='install')await install();
+if(mode==='install')await install(process.argv[3]||'atk');
 else if(mode==='probe')probe();
-else failed('Usage: node scripts/local-browser-libs.js install|probe');
+else failed('Usage: node scripts/local-browser-libs.js install atk|bridge OR probe');
