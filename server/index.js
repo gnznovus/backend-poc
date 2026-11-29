@@ -8,7 +8,7 @@ import {executeInference} from './capability-ai.js';
 import {executeGeneration} from './capability-generate.js';
 import {streamGeneration} from './capability-stream.js';
 import {runBrowserCapability} from './capability-browser-runner.js';
-import {getProviderSummary, saveProviderSettings, discoverProviderModels} from './provider-settings.js';
+import {getProviderSummary, saveProviderSettings, discoverProviderModels, getConsumerCatalog} from './provider-settings.js';
 import {runIsolatedBrowserProbe} from './browser-probe-runner.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -57,6 +57,15 @@ export function createServer() {
           catch(e) {
             const error=['invalid_provider_settings','pricing_managed_by_server','provider_not_configured','json_required','too_large','invalid_json'].includes(e.message)?e.message:'config_unavailable';
             return send(res,error==='config_unavailable'?503:400,{error});
+          }
+        }
+        if (url.pathname==='/api/capabilities/ai/catalog' && req.method==='GET') {
+          try{return send(res,200,await getConsumerCatalog());}
+          catch(e){
+            const error=['provider_not_configured','provider_rate_limited',
+              'provider_request_failed','provider_response_invalid'].includes(e.message)
+              ? e.message:'config_unavailable';
+            return send(res,error==='provider_rate_limited'?429:503,{error});
           }
         }
         if (url.pathname==='/api/provider/models' && req.method==='GET') {
