@@ -1,7 +1,43 @@
 # SyndaMorph Hub architecture POC
 
-Standalone React dashboard and Node.js API, using a deterministic mock Source Intake → Designer → Developer → Validator pipeline. See source files for implementation.
+**Disposable experiment.** A React operations UI backed by a standalone Node.js API. It simulates SyndaMorph's Source Intake → Designer → Developer → Validator pipeline and returns a deterministic Gutenberg page. No AI providers, WordPress internals, database, or production SyndaMorph code are used.
 
-Run with Node 22+: `npm install && npm run build && npm test && npm start`. Set `SYNDAMORPH_POC_API_KEY` to a random value of 24+ characters. The server defaults to `127.0.0.1:3105`.
+## Run
 
-POC only. No real AI, durable jobs, or production security guarantees.
+Requires Node.js 22+. In PowerShell:
+
+```powershell
+$env:SYNDAMORPH_POC_API_KEY = "$(node -e 'console.log(require("crypto").randomBytes(32).toString("hex"))')"
+npm install
+npm run build
+npm test
+npm start
+```
+
+Visit http://127.0.0.1:3105. Supply the *same* temporary API key in the dashboard and in WordPress `wp-config.php` (below). To test from another server, publish **only** this POC API through a properly authenticated HTTPS origin; don't expose the production Gateway or admin secrets. Set `HOST=0.0.0.0` only behind a trusted reverse proxy.
+
+## API
+
+- `GET /api/health` — public, engine capability
+- `POST /api/jobs` — `X-API-Key` plus JSON `{"title":"Hotel demo","brief":"Welcome to our hotel"}`; returns 202 and job ID
+- `GET /api/jobs/{id}` — `X-API-Key`; returns phase history and ultimately `result.blockMarkup`
+
+Jobs are **in memory** and lost after server restart. Refresh jobs manually (no background polling). This tests service separation, authenticated WordPress-to-Node transport, and Gutenberg delivery only. Not a secure public SaaS.
+
+## WordPress consumer
+
+Install the companion plugin and define these constants server-side:
+
+```php
+define('SYNDAMORPH_POC_API_URL', 'http://127.0.0.1:3105');
+define('SYNDAMORPH_POC_API_KEY', 'same temporary API key as backend');
+```
+
+For *remote* WordPress use a valid HTTPS domain, not localhost; remote `127.0.0.1` points to the **WordPress** host, not your development PC. Use the same key and never put it in a frontend field.
+
+## Scope limits
+
+- This is a React UI + Node backend, **not React as a server runtime**.
+- No database, queue durability, multi-tenancy, GitHub deployment, or leasing.
+- Not intended to replace the SyndaMorph staging stack.
+- Mock generation is intentional: an AI provider would introduce a separate variable and obscure the architecture test.
