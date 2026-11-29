@@ -17,7 +17,8 @@
     "browser:local:install-xcomposite": "node scripts/local-browser-libs.js install xcomposite",
     "browser:local:install-all": "node scripts/browser-batch-deps.js",
     "renderer:prepare": "npm install --prefix renderer --no-audit --no-fund && cd renderer && npx playwright install chromium",
-    "renderer:test": "node scripts/renderer-test.cjs"
+    "renderer:test": "node scripts/renderer-test.cjs",
+    "renderer:diagnose": "node scripts/renderer-diagnose.cjs"
   },
   "dependencies": {
     "react": "^19.1.0",
