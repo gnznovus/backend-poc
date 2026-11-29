@@ -11,11 +11,13 @@ export function validateBrowserRequest(input) {
   if(!Array.isArray(viewports) || !viewports.length || viewports.length>3 ||
       !viewports.every(v=>Number.isInteger(v)&&v>=320&&v<=1920) ||
       new Set(viewports).size !== viewports.length) throw Error('invalid_browser_request');
-  return {html:input.html,viewports};
+  if(input.includeScreenshots!==undefined&&typeof input.includeScreenshots!=='boolean')throw Error('invalid_browser_request');
+  if(input.includeScreenshots&&viewports.length>2)throw Error('invalid_browser_request');
+  return {html:input.html,viewports,includeScreenshots:input.includeScreenshots===true};
 }
 
 export async function inspectHtml(input,{loadChromium=async()=>(await import('playwright')).chromium}={}) {
-  const {html,viewports}=validateBrowserRequest(input);
+  const {html,viewports,includeScreenshots}=validateBrowserRequest(input);
   let browser;
   try {
     const chromium=await loadChromium();
@@ -45,14 +47,17 @@ export async function inspectHtml(input,{loadChromium=async()=>(await import('pl
           };
         });
         const screenshot=await page.screenshot({type:'png',timeout:10000,animations:'disabled'});
+        if(includeScreenshots&&screenshot.length>1000000)throw Error('screenshot_too_large');
         result.push({width,...evidence,screenshotBytes:screenshot.length,
-          screenshotSha256:crypto.createHash('sha256').update(screenshot).digest('hex')});
+          screenshotSha256:crypto.createHash('sha256').update(screenshot).digest('hex'),
+          ...(includeScreenshots?{screenshot:{media_type:'image/png',data:screenshot.toString('base64')}}:{})});
       } finally {await context.close();}
     }
     return {ok:true,browser:'chromium',viewports:result};
   } catch(error) {
     const s=String(error?.message||'');
-    throw Error(s.includes('Executable')?'browser_not_installed':
+    throw Error(s.includes('screenshot_too_large')?'screenshot_too_large':
+      s.includes('Executable')?'browser_not_installed':
       s.includes('Timeout')?'browser_timeout':'browser_unavailable');
   } finally {if(browser)await browser.close().catch(()=>{});}
 }
