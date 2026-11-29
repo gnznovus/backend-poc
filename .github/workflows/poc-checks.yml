@@ -20,5 +20,17 @@ jobs:
         run: cd renderer && npx playwright install --with-deps chromium
       - run: npm test
       - name: Original renderer transport/contract regression
-        run: node --test renderer/transport.test.js renderer/inspect.test.js renderer/overlap.test.js
+        env:
+          SYNDAMORPH_RENDERER_TOKEN: "ci-renderer-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          SYNDA_RENDER_TEST_URL: http://127.0.0.1:3000
+        run: |
+          set -e
+          node renderer/server.js &
+          RENDER_PID=$!
+          trap 'kill $RENDER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 40); do
+            if curl -fsS -H "X-SyndaMorph-Renderer-Token: $SYNDAMORPH_RENDERER_TOKEN" http://127.0.0.1:3000/healthz >/dev/null; then break; fi
+            sleep .25
+          done
+          node --test renderer/transport.test.js renderer/inspect.test.js renderer/overlap.test.js
       - run: npm run build
