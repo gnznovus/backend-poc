@@ -40,7 +40,7 @@ export function compile(input) {
 }
 
 export class JobStore {
-  constructor({stepDelayMs = 400} = {}) {this.jobs = new Map(); this.stepDelayMs = stepDelayMs;}
+  constructor({stepDelayMs = 400, realAiRunner = runRealAiJob} = {}) {this.jobs = new Map(); this.stepDelayMs = stepDelayMs; this.realAiRunner=realAiRunner;}
   create(input) {
     const validated = validateInput(input);
     // Validate and compile HTML before creating the job, so unsupported source fails immediately.
@@ -55,7 +55,7 @@ export class JobStore {
       job.mode='ai';
       queueMicrotask(async () => {
         try {
-          job.result = await runRealAiJob(validated, {onPhase: phase => {
+          job.result = await this.realAiRunner(validated, {onPhase: phase => {
             job.phase=phase;
             job.history.push({phase,at:new Date().toISOString()});
           }});
