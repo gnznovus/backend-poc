@@ -4,6 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {JobStore} from './core.js';
+import {executeInference} from './capability-ai.js';
 import {getProviderSummary, saveProviderSettings, discoverProviderModels} from './provider-settings.js';
 import {runIsolatedBrowserProbe} from './browser-probe-runner.js';
 
@@ -15,6 +16,7 @@ const secret = process.env.SYNDAMORPH_POC_API_KEY || '';
 if (secret.length < 24) {console.error('Set SYNDAMORPH_POC_API_KEY (minimum 24 characters).');process.exit(1);}
 const store = new JobStore();
 let probeRunning = false;
+let inferenceRunning = false;
 const send = (res, code, data) => {res.writeHead(code, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
 const authorized = value => {
   if (typeof value !== 'string') return false;
@@ -58,6 +60,25 @@ export function createServer() {
             const error=['provider_not_configured','provider_rate_limited','provider_request_failed','provider_response_invalid'].includes(e.message)?e.message:'config_unavailable';
             return send(res,error==='provider_rate_limited'?429:503,{error});
           }
+        }
+        if (url.pathname==='/api/capabilities/ai/text' && req.method==='POST') {
+          if (inferenceRunning) return send(res,429,{error:'inference_busy'});
+          let input;
+          try{input=await readJson(req,20000);}
+          catch(e){return send(res,e.message==='too_large'?413:e.message==='json_required'?415:400,{error:e.message});}
+          inferenceRunning=true;
+          try{return send(res,200,await executeInference(input));}
+          catch(e){
+            const allowed=new Set(['invalid_inference_request','paid_ai_disabled','provider_not_configured',
+              'model_pricing_unavailable','job_budget_exceeded','config_unavailable','provider_invalid_request',
+              'provider_authentication_failed','provider_billing_required','provider_permission_denied',
+              'provider_model_not_found','provider_timeout','provider_unavailable',
+              'provider_transport_failed','provider_rate_limited','provider_request_failed',
+              'provider_response_invalid','provider_output_truncated','provider_empty_output']);
+            const error=allowed.has(e.message)?e.message:'provider_request_failed';
+            return send(res,error==='inference_busy'||error==='provider_rate_limited'?429:
+              error==='invalid_inference_request'?400:503,{error});
+          } finally {inferenceRunning=false;}
         }
         if (url.pathname==='/api/browser/probe' && req.method==='POST') {
           if (probeRunning) return send(res,429,{error:'probe_busy'});
