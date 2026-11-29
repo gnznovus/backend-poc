@@ -120,3 +120,11 @@ run browser:local:probe
 The installer inspects Playwright's trusted Chromium Headless Shell with `ldd`, uses an explicit allowlist of Debian/Ubuntu runtime-library package mappings, downloads missing packages without installing them globally, extracts `.so` files only into `.local-browser-libs/`, and repeats up to six rounds with a 30-package cap. It reports any unknown or unresolved dependencies. No root, no host package modification, and no change to the production Node service environment. The original per-library scripts remain available as a fallback.
 
 This handles ELF linkage only—not possible Chromium process restrictions, NSS database needs, fonts, graphics initialization, sandboxing, or security isolation. The local probe is still required, and this workaround is **not a production-ready replacement** for a properly provisioned browser worker. It also does not automatically apply to the browser API endpoint.
+
+## Hosted Chromium subprocess gate
+
+The authenticated `POST /api/browser/probe` endpoint now executes `server/browser-probe-child.js` as a separate process through `server/browser-probe-runner.js`. Its environment includes the private `.local-browser-libs/` directory in `LD_LIBRARY_PATH`, **without modifying the Node API process environment** or forwarding the API secret. The runner enforces one concurrent probe (existing API gate), 30s wall-clock timeout, 64 KiB output cap, subprocess-group termination on timeout, and sanitized JSON responses. This is process separation, **not a sandbox/security boundary**.
+
+To deploy on Plesk: pull the latest backend, retain the previously installed private libraries, run `npm test` through Plesk's `test` command, restart the Node app (no React rebuild needed for this server-side change), then use **Run Chromium probe** in the existing React UI. A passing response returns `ok: true`, both 390px and 1440px viewports, and screenshot hashes. `private_libraries_missing` means the app's `.local-browser-libs/` folder is missing; use `run browser:local:install-all` if so.
+
+The existing `run browser:local:probe` remains a separate command-line diagnostic. This milestone does not authorize untrusted URL capture, remove Playwright's default `--no-sandbox`, or demonstrate concurrent production workloads. Do not expose this endpoint without its API authentication.
