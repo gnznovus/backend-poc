@@ -32,3 +32,18 @@ The endpoint is authenticated: a direct browser visit without a consumer key mus
 - Full Protocol v2 HTML inspections may return megabytes of screenshot evidence. Proxy request limit is 8 MiB and response limit 4 MiB, while the original per-inspection limit remains 3,602,048 bytes. Existing WordPress validation rejects incomplete or mismatched responses.
 - This is a staging backend implementation, not a production deployment. Do not merge to `main` or publish WordPress updater releases from it.
 - The WordPress bridge lives on `SyndaMorph@feat/shared-backend-playground-integration` and keeps the original compiler, Adaptive Surgery, QA and History code unchanged.
+
+## Diagnosing renderer HTTP 503
+
+A WordPress diagnostic with `renderer.code=sm_inspect_unavailable`, `renderer.httpStatus=503` and `rendererProtocol=null` confirms that the authenticated AI gateway is working but the Protocol v2 health response was not obtained. It does not identify which server-side condition occurred.
+
+Backend revisions after `9607885` expose one **fixed non-secret** `rendererCode` on that failure:
+
+- `renderer_dependency_missing`: `renderer/node_modules` was not installed or is incomplete. Run `npm run renderer:prepare` from **backend project root**, then restart Passenger/Node.
+- `renderer_bind_denied` or `renderer_loopback_unavailable`: Plesk process cannot bind its private loopback listener. Check hosting restrictions.
+- `renderer_loopback_refused` or `renderer_loopback_denied`: listener failed or runtime disallows internal loopback connections.
+- `renderer_resource_limit`: process/file descriptor limit reached.
+- `renderer_startup_failed` or `renderer_upstream_failed`: failure is not yet classified; inspect only Plesk's **server-local** Node application logs. Never paste credentials or raw environment variables.
+- `renderer_upstream_timeout`: private renderer did not answer within the configured transport window.
+
+The read-only WordPress status panel forwards the sanitized code and HTTP status. Do **not** try a paid Production Team job until the status returns a valid Protocol v2 build. Installing Chromium alone does not install `renderer/node_modules` dependencies.
