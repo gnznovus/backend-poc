@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import {JobStore} from './core.js';
 import {executeInference} from './capability-ai.js';
 import {executeGeneration} from './capability-generate.js';
+import {streamGeneration} from './capability-stream.js';
 import {runBrowserCapability} from './capability-browser-runner.js';
 import {getProviderSummary, saveProviderSettings, discoverProviderModels} from './provider-settings.js';
 import {runIsolatedBrowserProbe} from './browser-probe-runner.js';
@@ -64,6 +65,37 @@ export function createServer() {
             const error=['provider_not_configured','provider_rate_limited','provider_request_failed','provider_response_invalid'].includes(e.message)?e.message:'config_unavailable';
             return send(res,error==='provider_rate_limited'?429:503,{error});
           }
+        }
+        if (url.pathname==='/api/capabilities/ai/generate-stream' && req.method==='POST') {
+          if (generationRunning) return send(res,429,{error:'generation_busy'});
+          let input;
+          try{input=await readJson(req,9000000);}
+          catch(e){return send(res,e.message==='too_large'?413:e.message==='json_required'?415:400,{error:e.message});}
+          generationRunning=true;
+          let started=false;
+          try {
+            for await(const event of streamGeneration(input)){
+              if(!started){
+                res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8',
+                  'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Accel-Buffering':'no'});
+                started=true;
+              }
+              res.write('data: '+JSON.stringify(event)+'\n\n');
+            }
+            if(started)res.end();
+            else return send(res,503,{error:'provider_incomplete'});
+          }catch(e){
+            const allowed=new Set(['invalid_generation_request','model_not_enabled','job_budget_exceeded',
+              'paid_ai_disabled','provider_not_configured','model_pricing_unavailable','config_unavailable',
+              'provider_rate_limited','provider_timeout','provider_transport_failed',
+              'provider_invalid_request','provider_authentication_failed','provider_billing_required',
+              'provider_permission_denied','provider_model_not_found','provider_unavailable',
+              'provider_request_failed','provider_response_invalid','provider_incomplete']);
+            const error=allowed.has(e.message)?e.message:'provider_request_failed';
+            if(started){res.write('data: '+JSON.stringify({type:'error',error})+'\n\n');res.end();}
+            else return send(res,error==='provider_rate_limited'?429:
+              ['invalid_generation_request','model_not_enabled','job_budget_exceeded'].includes(error)?400:503,{error});
+          }finally{generationRunning=false;}
         }
         if (url.pathname==='/api/capabilities/ai/generate' && req.method==='POST') {
           if (generationRunning) return send(res,429,{error:'generation_busy'});
