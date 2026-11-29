@@ -1,0 +1,105 @@
+import crypto from 'node:crypto';
+import {createRequire} from 'node:module';
+
+const require=createRequire(import.meta.url);
+const PATHS=new Set([
+  '/healthz','/render','/inspect','/compare','/crop',
+  '/check-tabs','/check-scroll-strips','/check-disclosures',
+  '/check-image-strip','/check-reveal-cards','/check-rooms',
+  '/check-compact-booking','/check-header','/check-offer',
+  '/check-first-fold','/check-footer','/check-newsletter'
+]);
+export const rendererCapabilityPath = (path,method) =>
+  PATHS.has(path) && (path==='/healthz' ? method==='GET' : method==='POST');
+
+const MAX_INPUT=8*1024*1024;
+const MAX_OUTPUT=4*1024*1024;
+const READ_TIMEOUT=90000;
+let renderer=null;
+let starting=null;
+
+async function startRenderer(secret) {
+  if(renderer)return renderer;
+  if(starting)return starting;
+  starting=(async()=>{
+    // The original renderer remains a distinct authenticated, worker-isolated
+    // service, but its listener is restricted to an ephemeral loopback port.
+    const {createRendererServer}=require('../renderer/server.js');
+    const token=crypto.createHmac('sha256',secret).update('syndamorph-renderer-internal-v2').digest('hex');
+    const server=createRendererServer(undefined,token);
+    try {
+      await new Promise((resolve,reject)=>{
+        server.once('error',reject);
+        server.listen(0,'127.0.0.1',()=>{
+          server.removeListener('error',reject);
+          resolve();
+        });
+      });
+      const address=server.address();
+      if(!address || typeof address==='string')throw Error('renderer_bind_failed');
+      renderer={server,origin:'http://127.0.0.1:'+address.port,token};
+      server.once('close',()=>{renderer=null;});
+      return renderer;
+    }catch(error){server.close();throw error;}
+  })();
+  try{return await starting;}finally{starting=null;}
+}
+async function boundedBody(stream,limit) {
+  const parts=[];let bytes=0;
+  for await(const chunk of stream){
+    bytes+=chunk.length;
+    if(bytes>limit)throw Error('renderer_payload_limit');
+    parts.push(chunk);
+  }
+  return Buffer.concat(parts,bytes);
+}
+const safeReply=(res,status,data)=>{
+  if(res.headersSent||res.writableEnded)return;
+  const body=Buffer.from(JSON.stringify(data));
+  res.writeHead(status,{'content-type':'application/json; charset=utf-8',
+    'cache-control':'no-store','x-content-type-options':'nosniff',
+    'content-length':body.length});
+  res.end(body);
+};
+
+/** No browser-provided URLs/tokens reach the private renderer. */
+export async function serveRendererCapability(req,res,route,{secret,fetchImpl=fetch,
+    getRenderer=startRenderer}={}) {
+  if(!rendererCapabilityPath(route,req.method))
+    return safeReply(res,404,{error:'renderer_route_forbidden'});
+  if(req.method==='POST' &&
+     !(req.headers['content-type']||'').startsWith('application/json'))
+    return safeReply(res,415,{error:'json_required'});
+  let payload;
+  try{payload=req.method==='POST'?await boundedBody(req,MAX_INPUT):undefined;}
+  catch{return safeReply(res,413,{error:'renderer_payload_limit'});}
+  let internal;
+  try{internal=await getRenderer(secret);}
+  catch{return safeReply(res,503,{error:'renderer_unavailable'});}
+  try {
+    const upstream=await fetchImpl(internal.origin+route,{
+      method:req.method,
+      headers:{'x-syndamorph-renderer-token':internal.token,
+        'accept':'application/json',...(payload?{'content-type':'application/json'}:{})},
+      ...(payload?{body:payload}:{}),
+      redirect:'error',signal:AbortSignal.timeout(READ_TIMEOUT)
+    });
+    const length=Number(upstream.headers.get('content-length'));
+    if(Number.isFinite(length)&&length>MAX_OUTPUT)
+      return safeReply(res,502,{error:'renderer_response_limit'});
+    // Buffer bounded evidence to prevent emitting a successful but truncated
+    // Protocol v2 envelope if the renderer stream fails mid-flight.
+    const body=await boundedBody(upstream.body,MAX_OUTPUT);
+    const headers={'content-type':'application/json; charset=utf-8',
+      'cache-control':'no-store','x-content-type-options':'nosniff',
+      'content-length':body.length};
+    for(const key of ['x-syndamorph-inspection-protocol','x-syndamorph-renderer-build','retry-after']){
+      const value=upstream.headers.get(key);
+      if(value!==null)headers[key]=value;
+    }
+    res.writeHead(upstream.status,headers);res.end(body);
+  }catch(error){
+    const code=error.message==='renderer_payload_limit'?'renderer_response_limit':'renderer_unavailable';
+    safeReply(res,code==='renderer_response_limit'?502:503,{error:code});
+  }
+}
