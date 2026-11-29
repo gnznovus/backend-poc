@@ -18,7 +18,17 @@ function App(){
   setConfigBusy(true);setMessage('');
   try{
    if(action==='load'){setProvider(await request('/api/provider/config'));setMessage('Saved settings loaded. The secret is never returned.');}
-   if(action==='models'){const r=await request('/api/provider/models');setModels(r.models);setMessage(r.models.length+' provider models found.');}
+   if(action==='models'){
+    const r=await request('/api/provider/models');
+    setModels(r.models);
+    setProvider(prev=>{
+     const match=r.models.find(item=>item.id===prev.model);
+     return match?{...prev,pricing:match.pricing||null,
+      inputPricePerMillion:match.pricing?.input??0,
+      outputPricePerMillion:match.pricing?.output??0}:prev;
+    });
+    setMessage(r.models.length+' provider models found.');
+   }
    if(action==='save'){
     const body={model:provider.model,enabled:provider.enabled,
      maxJobBudgetUsd:Number(provider.maxJobBudgetUsd)};
@@ -29,6 +39,17 @@ function App(){
   }catch(e){setMessage('Error: '+e.message);}finally{setConfigBusy(false);}
  };
  const change=(field,value)=>setProvider(p=>({...p,[field]:value}));
+ // Reconcile a persisted model ID with fresh catalog data without dropping the selection.
+ const selectModel=id=>{
+  const entry=models.find(item=>item.id===id);
+  const pricing=entry?.pricing||null;
+  setProvider(prev=>({...prev,model:id,pricing,
+   inputPricePerMillion:pricing?.input??0,
+   outputPricePerMillion:pricing?.output??0,
+   enabled:false}));
+ };
+ const selectedModel=models.find(item=>item.id===provider.model);
+ const resolvedPricing=selectedModel?.pricing||provider.pricing||null;
  const start=async()=>{
   setError('');setWorking(true);
   try{setJob(await request('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(mode==='html'||mode==='ai'?{mode,title,sourceHtml}:{mode,title,brief})}));}
@@ -45,13 +66,13 @@ function App(){
     <label>Anthropic API key {provider.hasKey?'(saved)':'(not saved)'}<input type="password" autoComplete="new-password" value={providerKey} onChange={e=>setProviderKey(e.target.value)} placeholder={provider.hasKey?'Leave empty to retain saved key':'Paste a new key'}/></label>
     <label>Provider model<select value={provider.model} onChange={e=>selectModel(e.target.value)}><option value="">Choose a model</option>{provider.model&&!models.some(x=>x.id===provider.model)&&<option value={provider.model}>{provider.model} (saved)</option>}{models.map(x=><option key={x.id} value={x.id}>{x.label} · {x.id}{x.pricing?` (${x.pricing.input} in / ${x.pricing.output} out per 1M)`:' (pricing unavailable)'}</option>)}</select></label>
     <div className="provider-grid">
-     <label>Input USD per 1M tokens<input readOnly value={provider.pricing?.input??provider.inputPricePerMillion??0} aria-label="Automatically resolved input token pricing"/></label>
-     <label>Output USD per 1M tokens<input readOnly value={provider.pricing?.output??provider.outputPricePerMillion??0} aria-label="Automatically resolved output token pricing"/></label>
+     <label>Input USD per 1M tokens<input readOnly value={resolvedPricing?.input??provider.inputPricePerMillion??0} aria-label="Automatically resolved input token pricing"/></label>
+     <label>Output USD per 1M tokens<input readOnly value={resolvedPricing?.output??provider.outputPricePerMillion??0} aria-label="Automatically resolved output token pricing"/></label>
      <label>Max job budget (USD)<input type="number" min="0.000001" step="any" value={provider.maxJobBudgetUsd} onChange={e=>change('maxJobBudgetUsd',e.target.value)}/></label>
     </div>
-    <p className="muted">Prices are automatically resolved from the maintained SyndaMorph reference (verified 2026-11-24), not from Anthropic model discovery. {provider.pricing?.note||'Unknown-price models cannot be enabled for paid jobs.'}</p>
+    <p className="muted">Prices are automatically resolved from the maintained SyndaMorph reference (verified 2026-11-24), not from Anthropic model discovery. {resolvedPricing?.note||'Unknown-price models cannot be enabled for paid jobs.'}</p>
     <label className="toggle"><input type="checkbox" checked={!!provider.enabled} onChange={e=>change('enabled',e.target.checked)}/> Enable paid AI execution (explicit opt-in)</label>
-    <button disabled={!key||configBusy||(provider.enabled&&!provider.pricing)} onClick={()=>configAction('save')}>Save provider settings</button>
+    <button disabled={!key||configBusy} onClick={()=>configAction('save')}>Save provider settings</button>
     {message&&<p role="status" className={message.startsWith('Error:')?'error':'muted'}>{message}</p>}
    </section>
    <section><h2>New production job</h2><label>Workflow<select value={mode} onChange={e=>setMode(e.target.value)}><option value="mock">Mock team (baseline)</option><option value="html">Deterministic HTML → Gutenberg</option><option value="ai">Real AI team (experimental, paid)</option></select></label>
