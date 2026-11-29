@@ -65,11 +65,13 @@ export function saveProviderSettings(input){
   if(!input || typeof input!=='object'||Array.isArray(input))throw Error('invalid_provider_settings');
   const c=read();
   const next={...c};
+  let replacedCredential=false;
   if(Object.hasOwn(input,'apiKey')) {
     if(typeof input.apiKey!=='string'||input.apiKey.length>512)throw Error('invalid_provider_settings');
     if(input.apiKey) {
       if(input.apiKey.trim().length<16)throw Error('invalid_provider_settings');
       next.apiKey=input.apiKey.trim();
+      replacedCredential=true;
       // Credential replacement requires a new explicit paid execution opt-in.
       next.enabled=false;
     }
@@ -93,6 +95,7 @@ export function saveProviderSettings(input){
       throw Error('provider_not_configured');
     next.enabled=input.enabled;
   }
+  if(replacedCredential)next.enabled=false;
   write(next);
   return getProviderSummary();
 }
