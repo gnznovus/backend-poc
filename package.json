@@ -1,0 +1,15 @@
+{
+  "name": "syndamorph-react-poc",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "test": "node --test server/*.test.js"
+  },
+  "dependencies": {"react": "^19.1.0", "react-dom": "^19.1.0"},
+  "devDependencies": {"vite": "^7.0.0"},
+  "engines": {"node": ">=22"}
+}
