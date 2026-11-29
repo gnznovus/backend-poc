@@ -30,5 +30,8 @@
   "engines": {
     "node": ">=22"
   },
-  "main": "app.js"
+  "main": "app.js",
+  "overrides": {
+    "rollup": "4.68.9"
+  }
 }
