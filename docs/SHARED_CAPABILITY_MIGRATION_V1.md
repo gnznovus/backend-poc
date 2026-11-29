@@ -40,3 +40,13 @@ Creating the branch does **not** deploy it. Do not redeploy the currently workin
 4. Versioned contracts and hardening before extraction into a reusable backend.
 
 No production SyndaMorph changes are included.
+
+## Iteration 2 — Generic Chromium inspection and consumer-owned agent workflow
+
+- Added `POST /api/capabilities/browser/inspect`: authenticated, accepts only bounded HTML and 1–3 requested viewport widths, runs Chromium in a separate child process, disables JavaScript and external resource requests, and returns generic DOM/geometry measurements and screenshot SHA-256 (not Gutenberg verdicts).
+- Added `server/capability-browser*.js` with isolated runner, fixed child process timeout, bounded output and no propagation of the backend API secret to the child.
+- WordPress now owns a four-stage Source intake → Designer → Developer → Validator sequence by issuing four **independent** generic inference requests. The backend still has no idea that these roles exist.
+- The old backend-owned pipeline remains on this experimental branch for comparison and baseline preservation; it is not a candidate for migration into the shared service.
+- Node tests include injected inference and injected-browser mocks; they are **not** evidence of a successful live Plesk/browser deployment.
+
+**Known limits retained by design for POC:** API-level inference admission is per process rather than consumer-scoped; usage is non-durable; browser return contains hashes/metrics rather than downloadable screenshot binaries; the model is invoked at most once per role, and no automatic paid retry is performed. The service should be deployed only to a separate staging origin for live validation.
