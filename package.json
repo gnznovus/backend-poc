@@ -10,7 +10,9 @@
     "test": "node --test server/*.test.js",
     "probe": "node scripts/probe.js",
     "browser:install": "playwright install chromium --only-shell",
-    "browser:deps": "playwright install-deps chromium"
+    "browser:deps": "playwright install-deps chromium",
+    "browser:local:install-atk": "node scripts/local-browser-libs.js install",
+    "browser:local:probe": "node scripts/local-browser-libs.js probe"
   },
   "dependencies": {
     "react": "^19.1.0",
