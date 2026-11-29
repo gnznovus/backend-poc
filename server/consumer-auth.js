@@ -32,6 +32,15 @@ export function requiredConsumerScope(path,method) {
   if(path==='/api/capabilities/ai/settings'&&method==='GET')return 'catalog:read';
   if(path==='/api/capabilities/ai/usage'&&method==='GET')return 'usage:read';
   if(path==='/api/capabilities/browser/inspect'&&method==='POST')return 'browser:inspect';
+  if(path.startsWith('/api/capabilities/renderer/')){
+    const route=path.slice('/api/capabilities/renderer'.length);
+    const rendererRoutes=new Set(['/healthz','/render','/inspect','/compare','/crop',
+      '/check-tabs','/check-scroll-strips','/check-disclosures','/check-image-strip',
+      '/check-reveal-cards','/check-rooms','/check-compact-booking','/check-header',
+      '/check-offer','/check-first-fold','/check-footer','/check-newsletter']);
+    if(rendererRoutes.has(route)&&(route==='/healthz'?method==='GET':method==='POST'))
+      return 'browser:inspect';
+  }
   if(['/api/capabilities/ai/text','/api/capabilities/ai/generate',
     '/api/capabilities/ai/generate-stream'].includes(path)&&method==='POST')return 'ai:execute';
   return null;
