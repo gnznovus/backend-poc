@@ -29,5 +29,10 @@ jobs:
         run: npm install --prefix renderer --no-audit --no-fund
       - name: Confirm Plesk renderer diagnostic script
         run: npm run renderer:diagnose
+      - name: Check isolated authenticated backend-to-renderer health path
+        env:
+          SYNDAMORPH_POC_API_KEY: "ci-gateway-secret-aaaaaaaaaaaaaaaaaaaaaaaa"
+          SYNDAMORPH_POC_CONSUMER_KEYS_JSON: '[{"id":"ci_renderer","key":"ci-consumer-key-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","scopes":["browser:inspect"]}]'
+        run: npm run renderer:gateway:diagnose
       - name: Run self-hosted original renderer Protocol v2 and real Chromium regressions
         run: npm run renderer:test
