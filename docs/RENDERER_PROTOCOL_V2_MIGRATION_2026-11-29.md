@@ -20,7 +20,7 @@ The existing backend POC is already deployed to `https://poc.syndacast.com`. To 
 2. Run `npm run renderer:prepare` **once** from the backend project root. This installs pinned `renderer/package.json` dependencies and the renderer-matched Chromium browser. It requires enough filesystem space and a working Playwright host (existing generic browser POC previously succeeded).
 3. Restart the backend Node application so the new capability endpoints load.
 4. In WordPress Playground → SyndaMorph → AI Integration → Provider Connection, click **Run connection test**. The read-only diagnostics now include an independent `renderer` object.
-5. Require `renderer.ok: true`, `renderer.httpStatus: 200`, `renderer.rendererProtocol: 2`, and a valid 64-character `rendererBuild` digest. Browser workers start on the first actual inspection. Use the separate Chromium diagnostic and renderer regression suite to verify browser execution.
+5. Require `renderer.ok: true`, `renderer.protocol: 2`, and a valid 64-character `renderer.build` digest. WordPress reports these success fields after an HTTP 200 with matching Protocol v2 headers and JSON. Browser workers start on the first actual inspection. Use the separate Chromium diagnostic and renderer regression suite to verify browser execution.
 6. Only after health passes, run an isolated read-only inspection acceptance fixture against the endpoint or one bounded Gutenberg job and inspect History. Do not blindly repeat a failed paid job.
 
 The endpoint is authenticated: a direct browser visit without a consumer key must fail (403). Do not put the consumer credential into browser developer tools or share it with chat. The Playground admin UI provides the safe read-only check.
@@ -40,6 +40,8 @@ A WordPress diagnostic with `renderer.code=sm_inspect_unavailable`, `renderer.ht
 On `poc.syndacast.com`, the original generic 503 became `renderer_listener_bind_failed` after deploying diagnostic commit `43a62d8` and restarting the live application. The regression reproduces the same 503 at that revision for `app.js` and `_passenger.cjs`. Passenger automatically claims the gateway's first HTTP listener and throws when the lazy renderer attempts a second bind. The isolated npm probe runs with Node's ordinary listener behavior.
 
 The fix configures Passenger in the application code. `app.js` disables automatic listener selection and registers only the public server with `listen('passenger')`. The original renderer still binds an ephemeral IPv4 loopback port. Keep the Plesk startup file set to `app.js`, or `_passenger.cjs` on hosts using the CommonJS bridge. Pull the fixed experimental branch, restart this Node app, and rerun WordPress Provider Connection. The fix requires no changes to Plesk-wide settings, credentials, listening ports, or the WordPress plugin.
+
+Live verification on 2026-11-29 used `cef0cb2` on Plesk with Node.js 26.13.1. After restart, WordPress Provider Connection returned `renderer.ok: true`, protocol `2`, and a valid build digest. Both GitHub Actions jobs passed, including the original renderer suite and both Passenger entry points. [GitHub Actions run](https://github.com/gnznovus/backend-poc/actions/runs/46252928120)
 
 The backend exposes a **fixed non-secret** failure category:
 
