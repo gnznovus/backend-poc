@@ -143,8 +143,8 @@ export function createServer({
               }
               res.write('data: '+JSON.stringify(event)+'\n\n');
             }
-            if(started)res.end();
-            else return send(res,503,{error:'provider_incomplete'});
+            if(started)return res.end();
+            return send(res,503,{error:'provider_incomplete'});
           }catch(e){
             const allowed=new Set(['invalid_generation_request','model_not_enabled','job_budget_exceeded',
               'paid_ai_disabled','provider_not_configured','model_pricing_unavailable','config_unavailable',
