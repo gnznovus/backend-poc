@@ -30,6 +30,8 @@ function rendererStartupReason(error) {
     return 'renderer_loopback_unavailable';
   if (error?.code === 'EMFILE' || error?.code === 'ENFILE')
     return 'renderer_resource_limit';
+  const steps=new Set(['module_load','token_derivation','server_create','listener_bind','listener_address']);
+  if(steps.has(error?.rendererPhase))return 'renderer_'+error.rendererPhase+'_failed';
   return 'renderer_startup_failed';
 }
 function rendererUpstreamReason(error) {
@@ -54,23 +56,41 @@ async function startRenderer(secret) {
     configurePrivateRendererLibraries();
     // The original renderer remains a distinct authenticated, worker-isolated
     // service, but its listener is restricted to an ephemeral loopback port.
-    const {createRendererServer}=require('../renderer/server.js');
-    const token=crypto.createHmac('sha256',secret).update('syndamorph-renderer-internal-v2').digest('hex');
-    const server=createRendererServer(undefined,token);
+    // Categorize internal startup phases, not exception messages/paths.
+    // Hosting wrappers (Passenger) may behave differently from npm-script
+    // processes even though both run the same sources.
+    let phase='module_load';
+    let server;
     try {
+      const {createRendererServer}=require('../renderer/server.js');
+      phase='token_derivation';
+      const token=crypto.createHmac('sha256',secret).update('syndamorph-renderer-internal-v2').digest('hex');
+      phase='server_create';
+      server=createRendererServer(undefined,token);
+      phase='listener_bind';
       await new Promise((resolve,reject)=>{
         server.once('error',reject);
-        server.listen(0,'127.0.0.1',()=>{
+        try{
+          server.listen(0,'127.0.0.1',()=>{
+            server.removeListener('error',reject);
+            resolve();
+          });
+        }catch(error){
           server.removeListener('error',reject);
-          resolve();
-        });
+          reject(error);
+        }
       });
+      phase='listener_address';
       const address=server.address();
       if(!address || typeof address==='string')throw Error('renderer_bind_failed');
       renderer={server,origin:'http://127.0.0.1:'+address.port,token};
       server.once('close',()=>{renderer=null;});
       return renderer;
-    }catch(error){server.close();throw error;}
+    }catch(error){
+      if(server?.listening)server.close();
+      error.rendererPhase=phase;
+      throw error;
+    }
   })();
   try{return await starting;}finally{starting=null;}
 }
