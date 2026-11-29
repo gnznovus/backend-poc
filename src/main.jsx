@@ -22,8 +22,8 @@ function App(){
    if(action==='save'){
     const body={model:provider.model,enabled:provider.enabled,
      maxJobBudgetUsd:Number(provider.maxJobBudgetUsd)};
-    if(provider.inputPricePerMillion!=='')body.inputPricePerMillion=Number(provider.inputPricePerMillion);
-    if(provider.outputPricePerMillion!=='')body.outputPricePerMillion=Number(provider.outputPricePerMillion);
+    if(Number(provider.inputPricePerMillion)>0)body.inputPricePerMillion=Number(provider.inputPricePerMillion);
+    if(Number(provider.outputPricePerMillion)>0)body.outputPricePerMillion=Number(provider.outputPricePerMillion);
     if(providerKey)body.apiKey=providerKey;
     setProvider(await request('/api/provider/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
     setProviderKey('');setMessage('Configuration saved on the backend.');
