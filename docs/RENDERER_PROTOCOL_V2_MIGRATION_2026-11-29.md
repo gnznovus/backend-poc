@@ -47,3 +47,11 @@ Backend revisions after `9607885` expose one **fixed non-secret** `rendererCode`
 - `renderer_upstream_timeout`: private renderer did not answer within the configured transport window.
 
 The read-only WordPress status panel forwards the sanitized code and HTTP status. Do **not** try a paid Production Team job until the status returns a valid Protocol v2 build. Installing Chromium alone does not install `renderer/node_modules` dependencies.
+
+## Plesk renderer regression runner
+
+As of the self-hosted runner patch, `npm run renderer:test` starts an **ephemeral authenticated renderer listener** itself and cleans it up after the test suite. No external server, port 3999, or environment token configuration is required. Earlier versions of this script invoked `renderer/inspect.test.js` directly, which defaults to `http://127.0.0.1:3999`; that produced 13 identical `ECONNREFUSED` failures without testing the renderer at all.
+
+`renderer:test` is **a regression suite**, not a prerequisite to starting the Plesk backend. Its final cancellation test launches real Chromium and may still fail on a Plesk hosting environment where Chromium dependencies, sandbox permissions, or process accounting are unsuitable. Don't change the inspection or cancellation assertions to hide these problems; treat them as independent evidence.
+
+For the deployed WordPress `renderer.httpStatus=503` fault, use the updated backend failure category (`rendererCode`) from the read-only WordPress connection test. The renderer regression suite's fixed port failure does **not** explain that 503. Install required renderer dependencies with `npm run renderer:prepare` and restart the Node.js app before retesting the capability endpoint.
