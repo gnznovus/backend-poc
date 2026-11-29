@@ -5,6 +5,7 @@ import {mkdtemp,mkdir,readFile,readdir,realpath,copyFile,rm} from 'node:fs/promi
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createRequire} from 'node:module';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const local=path.join(root,'.local-browser-libs');
@@ -81,10 +82,19 @@ async function run(){
   for(const program of ['ldd','apt-get','apt-cache','dpkg-deb']){
     check(exec('which',[program]),'Missing '+program);
   }
-  const cache=process.env.PLAYWRIGHT_BROWSERS_PATH||path.join(os.homedir(),'.cache','ms-playwright');
-  const entries=(await readdir(cache)).filter(n=>/^chromium_headless_shell-\d+$/.test(n)).sort((a,b)=>Number(b.split('-')[1])-Number(a.split('-')[1]));
-  if(!entries.length)throw Error('No Chromium Headless Shell found; run browser:install first.');
-  const browser=path.join(cache,entries[0],'chrome-headless-shell-linux64','chrome-headless-shell');
+  // A renderer-specific install must inspect the renderer's own pinned
+  // Playwright executable, never the latest cache entry from another version.
+  const rendererMode=process.argv.includes('--renderer');
+  let browser;
+  if(rendererMode){
+    const requireRenderer=createRequire(path.join(root,'renderer','package.json'));
+    browser=requireRenderer('playwright').chromium.executablePath();
+  }else{
+    const cache=process.env.PLAYWRIGHT_BROWSERS_PATH||path.join(os.homedir(),'.cache','ms-playwright');
+    const entries=(await readdir(cache)).filter(n=>/^chromium_headless_shell-\d+$/.test(n)).sort((a,b)=>Number(b.split('-')[1])-Number(a.split('-')[1]));
+    if(!entries.length)throw Error('No Chromium Headless Shell found; run browser:install first.');
+    browser=path.join(cache,entries[0],'chrome-headless-shell-linux64','chrome-headless-shell');
+  }
   await realpath(browser);
   await mkdir(local,{recursive:true});
   const installed=[];
@@ -135,6 +145,7 @@ async function run(){
   remaining=missingLibraries(browser);
   console.log(JSON.stringify({ok:remaining.length===0,privateDirectory:local,installed,remaining},null,2));
   if(remaining.length)process.exitCode=1;
-  else console.log('All direct ELF dependencies resolved. Next: npm run browser:local:probe');
+  else console.log('All direct ELF dependencies resolved. Next: '+(process.argv.includes('--renderer')?'npm run renderer:diagnose':'npm run browser:local:probe'));
+
 }
 try {await run();}catch(error){console.error('Rootless dependency setup stopped: '+error.message);process.exitCode=1;}
