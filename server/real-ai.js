@@ -8,6 +8,19 @@ const MAX_OUTPUT_TOKENS = 2048;
 const TIMEOUT_MS = 45000;
 const ENDPOINT = 'https://api.anthropic.com/v1/messages';
 
+export function classifyProviderStatus(status) {
+  switch (status) {
+    case 400: return 'provider_invalid_request';
+    case 401: return 'provider_authentication_failed';
+    case 402: return 'provider_billing_required';
+    case 403: return 'provider_permission_denied';
+    case 404: return 'provider_model_not_found';
+    case 408: return 'provider_timeout';
+    case 429: return 'provider_rate_limited';
+    case 500: case 502: case 503: case 529: return 'provider_unavailable';
+    default: return 'provider_request_failed';
+  }
+}
 function textOf(data) {
   if (!data || !Array.isArray(data.content)) throw new Error('provider_response_invalid');
   return data.content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n').trim();
@@ -30,14 +43,18 @@ export function providerConfig() {
 }
 export async function anthropicText({system, prompt, fetchImpl = fetch, config, signal}) {
   const {apiKey:key, model} = config || providerConfig();
-  const response = await fetchImpl(ENDPOINT, {
+  let response;
+  try {response = await fetchImpl(ENDPOINT, {
     method: 'POST',
     headers: {'content-type':'application/json','anthropic-version':'2023-06-01','x-api-key':key},
-    body: JSON.stringify({model, max_tokens: MAX_OUTPUT_TOKENS, temperature:0,
+    body: JSON.stringify({model, max_tokens: MAX_OUTPUT_TOKENS,
       system, messages:[{role:'user',content:prompt}]}),
     signal
-  });
-  if (!response.ok) throw new Error(response.status === 429 ? 'provider_rate_limited' : 'provider_request_failed');
+  });} catch (error) {
+    if (signal?.aborted) throw new Error('provider_timeout');
+    throw new Error('provider_transport_failed');
+  }
+  if (!response.ok) throw new Error(classifyProviderStatus(response.status));
   const body = await response.json();
   if (body.stop_reason === 'max_tokens') throw new Error('provider_output_truncated');
   const text = textOf(body);
@@ -111,6 +128,7 @@ export async function runRealAiJob(input, {call = anthropicText, onPhase = () =>
     // Never expose raw provider content or secret-bearing errors to API clients.
     const code=String(error?.message || '');
     const permitted=['invalid_source_html','paid_ai_disabled','provider_not_configured','provider_rate_limited','provider_request_failed','provider_response_invalid',
+      'provider_invalid_request','provider_authentication_failed','provider_billing_required','provider_permission_denied','provider_model_not_found','provider_timeout','provider_unavailable','provider_transport_failed',
       'provider_json_invalid','provider_html_invalid','provider_empty_output','provider_output_truncated',
       'intake_invalid','validator_invalid','validator_rejected','call_limit','unsupported_html','empty_block','job_budget_exceeded','config_unavailable'];
     throw new Error(permitted.includes(code)?code:(combined.aborted?'ai_timeout':'ai_pipeline_failed'));
