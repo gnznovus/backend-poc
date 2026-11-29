@@ -12,7 +12,7 @@ const defaults = Object.freeze({provider:'anthropic', model:'', maxJobBudgetUsd:
 const token = () => {
   const secret=process.env.SYNDAMORPH_POC_API_KEY || '';
   if(secret.length<24)throw Error('config_secret_missing');
-  return crypto.hkdfSync('sha256', Buffer.from(secret), Buffer.from('syndamorph-poc-v1'), Buffer.from('provider-settings-aes-gcm'), 32);
+  return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(secret), Buffer.from('syndamorph-poc-v1'), Buffer.from('provider-settings-aes-gcm'), 32));
 };
 
 function read() {
