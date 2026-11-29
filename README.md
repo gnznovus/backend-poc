@@ -140,12 +140,14 @@ After updating the backend, run `npm test` and restart the Node application. The
 
 The backend now has a third job mode, `ai`, alongside the unchanged `mock` and `html` baselines. Both the React control panel and the separate `consumer-poc` WordPress plugin can submit it. This code path is **not deployed or live-provider verified merely because it is committed**.
 
+Paid execution is **disabled by default**. After authorization and a verified budget, set `SYNDAMORPH_POC_ENABLE_PAID_AI=true` in the Node/Plesk environment to opt in. Removing it immediately disables new provider requests after restart. This explicit opt-in is not a substitute for monetary budget enforcement.
+
 Configure these secrets **only on the Node/Plesk server**:
 
 - `SYNDAMORPH_POC_ANTHROPIC_API_KEY`: a dedicated Anthropic API credential, never the WordPress transport key.
 - `SYNDAMORPH_POC_ANTHROPIC_MODEL`: the **exact provider API model identifier** approved for the experiment (do not infer an identifier from a product name).
 
-The existing `SYNDAMORPH_POC_API_KEY` continues to authenticate the dashboard and WordPress consumer. Never paste the provider credential into WordPress or React. Restart the Node app after configuring the server secrets. Missing configuration produces a failed job with `provider_not_configured`, not a mock fallback.
+The existing `SYNDAMORPH_POC_API_KEY` continues to authenticate the dashboard and WordPress consumer. Never paste the provider credential into WordPress or React. Restart the Node app after configuring the server secrets. Without explicit opt-in a job fails with `paid_ai_disabled`; missing credentials or model configuration produces `provider_not_configured`, not a mock fallback.
 
 Submit `{"mode":"ai","title":"Hotel demo","sourceHtml":"<h1>Hotel demo</h1><p>Welcome to our hotel.</p>"}` via the normal authenticated POST `/api/jobs`. Poll `GET /api/jobs/{id}` and import the returned Gutenberg draft from WordPress **only when completed**. The backend admits one AI job at a time, makes at most four model calls (intake, Designer, Developer, Validator), uses strict JSON contracts, caps model output to 2,048 tokens per call, times out calls, rejects unsupported markup and fails closed on negative validation. It preserves phase history and provider usage counts. This is paid usage whenever valid credentials are configured.
 
