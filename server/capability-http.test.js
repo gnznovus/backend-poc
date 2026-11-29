@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+test('HTTP routes enforce operator vs consumer scope and private usage',async()=>{
+  const previous={
+    admin:process.env.SYNDAMORPH_POC_API_KEY,
+    consumers:process.env.SYNDAMORPH_POC_CONSUMER_KEYS_JSON,
+    usage:process.env.SYNDAMORPH_POC_USAGE_FILE
+  };
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'backend-http-poc-'));
+  const admin=crypto.randomBytes(32).toString('hex');
+  const consumer=crypto.randomBytes(32).toString('hex');
+  process.env.SYNDAMORPH_POC_API_KEY=admin;
+  process.env.SYNDAMORPH_POC_CONSUMER_KEYS_JSON=JSON.stringify([
+    {id:'wordpress_poc',key:consumer,scopes:['usage:read','catalog:read','jobs:legacy']}
+  ]);
+  process.env.SYNDAMORPH_POC_USAGE_FILE=path.join(dir,'usage.jsonl');
+  let server;
+  try {
+    const {createServer}=await import('./index.js');
+    server=createServer();
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const address=server.address();
+    const request=(route,headers={},method='GET')=>fetch('http://127.0.0.1:'+address.port+route,{method,headers});
+    const health=await request('/api/health');
+    assert.equal(health.status,200);
+    assert.equal((await health.json()).ok,true);
+    assert.equal((await request('/api/capabilities/ai/usage',{'X-API-Key':admin})).status,403);
+    assert.equal((await request('/api/provider/config',{'X-Consumer-Key':consumer})).status,401);
+    const usage=await request('/api/capabilities/ai/usage',{'X-Consumer-Key':consumer});
+    assert.equal(usage.status,200);
+    const body=await usage.json();
+    assert.equal(body.consumer,'wordpress_poc');
+    assert.equal(body.events,0);
+    assert.equal((await request('/api/capabilities/ai/generate',{'X-Consumer-Key':consumer},'POST')).status,403);
+    const models=await request('/api/capabilities/ai/catalog',{'X-Consumer-Key':consumer});
+    assert.equal(models.status,503); // No provider key configured; no paid request.
+    const operator=await request('/api/provider/config',{'X-API-Key':admin});
+    assert.equal(operator.status,200);
+    assert.equal(Object.hasOwn(await operator.json(),'apiKey'),false);
+  }finally{
+    if(server)await new Promise(resolve=>server.close(resolve));
+    const restore=(name,value)=>value===undefined?delete process.env[name]:process.env[name]=value;
+    restore('SYNDAMORPH_POC_API_KEY',previous.admin);
+    restore('SYNDAMORPH_POC_CONSUMER_KEYS_JSON',previous.consumers);
+    restore('SYNDAMORPH_POC_USAGE_FILE',previous.usage);
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+});
