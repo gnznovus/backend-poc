@@ -29,6 +29,7 @@ export function requiredConsumerScope(path,method) {
   if(path==='/api/jobs'&&method==='POST')return 'jobs:legacy';
   if(/^\/api\/jobs\/[0-9a-f-]{36}$/.test(path)&&method==='GET')return 'jobs:legacy';
   if(path==='/api/capabilities/ai/catalog'&&method==='GET')return 'catalog:read';
+  if(path==='/api/capabilities/ai/settings'&&method==='GET')return 'catalog:read';
   if(path==='/api/capabilities/ai/usage'&&method==='GET')return 'usage:read';
   if(path==='/api/capabilities/browser/inspect'&&method==='POST')return 'browser:inspect';
   if(['/api/capabilities/ai/text','/api/capabilities/ai/generate',
