@@ -40,10 +40,10 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
     assert.equal(body.events,0);
     // Missing identity rejects before any provider invocation.
     const generation='/api/capabilities/ai/generate';
-    const body=JSON.stringify({system:'a',input:'b',maxTokens:1});
+    const generationBody=JSON.stringify({system:'a',input:'b',maxTokens:1});
     const submit=(id)=>fetch('http://127.0.0.1:'+address.port+generation,{
       method:'POST',headers:{'X-Consumer-Key':consumer,'Content-Type':'application/json',
-        ...(id?{'X-Request-Id':id}:{})},body
+        ...(id?{'X-Request-Id':id}:{})},body:generationBody
     });
     assert.equal((await submit(null)).status,400);
     const id='34e28e77-4b21-49c9-8b90-f298c705f025';
