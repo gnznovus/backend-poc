@@ -50,7 +50,7 @@ export function normalizeProviderUsage(usage={}) {
     cacheWriteTokens:uint(usage.cache_creation_input_tokens)?usage.cache_creation_input_tokens:0
   };
 }
-function reserveWorstCase(config,request) {
+export function reserveWorstCase(config,request) {
   // The selected budget is enforced by the backend. This is conservative preflight,
   // not a durable/account-wide billing guarantee.
   const decodedImageBytes=request.images.reduce((n,i)=>n+Buffer.from(i.data,'base64').length,0);
