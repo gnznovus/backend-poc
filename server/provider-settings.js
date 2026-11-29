@@ -157,8 +157,8 @@ export async function discoverProviderModels({fetchImpl=fetch}={}){
  * Consumer-safe provider capability snapshot. Provider credentials never leave the backend.
  * The model list is live provider metadata; pricing is a separately maintained reference.
  */
-export async function getConsumerCatalog({discover=discoverProviderModels}={}) {
-  const config=getProviderSummary();
+export async function getConsumerCatalog({discover=discoverProviderModels,summary=getProviderSummary}={}) {
+  const config=summary();
   const models=await discover();
   return {
     provider:config.provider,
