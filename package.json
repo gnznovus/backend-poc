@@ -14,7 +14,8 @@
     "browser:local:install-atk": "node scripts/local-browser-libs.js install",
     "browser:local:probe": "node scripts/local-browser-libs.js probe",
     "browser:local:install-bridge": "node scripts/local-browser-libs.js install bridge",
-    "browser:local:install-xcomposite": "node scripts/local-browser-libs.js install xcomposite"
+    "browser:local:install-xcomposite": "node scripts/local-browser-libs.js install xcomposite",
+    "browser:local:install-all": "node scripts/browser-batch-deps.js"
   },
   "dependencies": {
     "react": "^19.1.0",
