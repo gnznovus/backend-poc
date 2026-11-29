@@ -88,6 +88,7 @@ const safeReply=(res,status,data)=>{
   const body=Buffer.from(JSON.stringify(data));
   res.writeHead(status,{'content-type':'application/json; charset=utf-8',
     'cache-control':'no-store','x-content-type-options':'nosniff',
+    'x-syndamorph-gateway':'renderer-proxy-v2',
     'content-length':body.length});
   res.end(body);
 };
@@ -122,6 +123,7 @@ export async function serveRendererCapability(req,res,route,{secret,fetchImpl=fe
     const body=await boundedBody(upstream.body,MAX_OUTPUT);
     const headers={'content-type':'application/json; charset=utf-8',
       'cache-control':'no-store','x-content-type-options':'nosniff',
+      'x-syndamorph-gateway':'renderer-proxy-v2',
       'content-length':body.length};
     for(const key of ['x-syndamorph-inspection-protocol','x-syndamorph-renderer-build','retry-after']){
       const value=upstream.headers.get(key);
