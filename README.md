@@ -153,7 +153,7 @@ Submit `{"mode":"ai","title":"Hotel demo","sourceHtml":"<h1>Hotel demo</h1><p>We
 
 ### Validation gates
 
-1. Run `npm ci && npm test && npm run build` (GitHub Actions `POC checks` also runs these without any paid API calls).
+1. Run `npm install && npm test && npm run build` (GitHub Actions `POC checks` also runs these without any paid API calls).
 2. Verify the original mock/HTML jobs and existing WordPress draft import still work.
 3. Set the exact approved model and credential; obtain explicit approval for live provider usage and its budget before initiating paid jobs.
 4. Execute one small real provider job; inspect phases, usage, provider failures and Gutenberg validity in WordPress. Failed paid jobs still count toward the allowed validation runs.
