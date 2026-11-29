@@ -46,6 +46,7 @@ test('loopback proxy preserves Protocol v2 headers, evidence and status',async()
   assert.equal(originalUrl,'http://127.0.0.1:34567/inspect');
   assert.equal(originalAuth,'server-owned-fixture');
   assert.match(requestBytes,/safe/);
+  assert.equal(res.headers['x-syndamorph-gateway'],'renderer-proxy-v2');
   assert.equal(res.headers['x-syndamorph-inspection-protocol'],'2');
   assert.equal(res.headers['x-syndamorph-renderer-build'],'a'.repeat(64));
   assert.equal(JSON.parse(Buffer.from(res.body).toString()).evidence[0].width,375);
@@ -70,6 +71,7 @@ test('startup failures expose bounded category only and never disclose host path
     getRenderer:async()=>{const error=Error('/private/plesk/node_modules/playwright');error.code='MODULE_NOT_FOUND';throw error;}
   });
   assert.equal(res.status,503);
+  assert.equal(res.headers['x-syndamorph-gateway'],'renderer-proxy-v2');
   assert.deepEqual(JSON.parse(res.body),{error:'renderer_dependency_missing'});
   assert.equal(String(res.body).includes('/private/'),false);
 });
