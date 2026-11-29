@@ -8,7 +8,8 @@
     "build": "vite build",
     "start": "node app.js",
     "test": "node --test server/*.test.js",
-    "probe": "node scripts/probe.js"
+    "probe": "node scripts/probe.js",
+    "browser:install": "playwright install chromium --only-shell"
   },
   "dependencies": {
     "react": "^19.1.0",
