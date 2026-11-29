@@ -3,3 +3,6 @@ dist/
 .env
 .DS_Store
 .local-browser-libs/
+
+# Encrypted provider credential store — never commit
+.poc-private/
