@@ -77,8 +77,8 @@ export function getProviderSummary(){
   const c=read();
   const pricing=modelPricing(c.model||'');
   return {provider:'anthropic',hasKey:!!c.apiKey,model:c.model||'',pricing,enabled:!!c.enabled,
-    maxJobBudgetUsd:c.maxJobBudgetUsd,inputPricePerMillion:c.inputPricePerMillion,
-    outputPricePerMillion:c.outputPricePerMillion,configured:!!(c.apiKey&&c.model&&c.inputPricePerMillion&&c.outputPricePerMillion)};
+    maxJobBudgetUsd:c.maxJobBudgetUsd,inputPricePerMillion:pricing?.input||0,
+    outputPricePerMillion:pricing?.output||0,configured:!!(c.apiKey&&pricing&&money(c.maxJobBudgetUsd))};
 }
 export function getProviderConfig(){
   const c=read();
