@@ -31,3 +31,9 @@ Prices are the separately verified backend reference and **not** supplied by pro
 - Partial network failures and process crashes can still produce unmetered paid usage. Production requires durable request admission, per-consumer identity/scopes, idempotency, and transactional accounting design.
 
 All tests run with injected offline providers, simulated stream events, and temporary files. The branch is not deployed; real Plesk and paid inference compatibility remain unverified.
+
+## Browser image evidence extension
+
+`POST /api/capabilities/browser/inspect` now accepts optional `includeScreenshots:true`. At most two viewports can request images. Each screenshot is limited to one million PNG bytes, and the child transport has a 3.2 MB maximum output. The response attaches `screenshot:{media_type:"image/png",data:"<base64>"}` alongside screenshot byte count, SHA-256, and generic DOM geometry.
+
+Screenshots are delivered only to the authenticated consumer, never recorded in the usage journal. Executable HTML remains blocked, JavaScript is disabled, all network requests are aborted, and the browser runs in a separate process. This is an experimental isolation boundary, **not** a hardened sandbox for arbitrary hostile websites.
