@@ -28,8 +28,8 @@ function extractStrictHtml(value) {
 export function providerConfig() {
   return getProviderConfig();
 }
-export async function anthropicText({system, prompt, fetchImpl = fetch, env = process.env, signal}) {
-  const {key, model} = providerConfig(env);
+export async function anthropicText({system, prompt, fetchImpl = fetch, config, signal}) {
+  const {apiKey:key, model} = config || providerConfig();
   const response = await fetchImpl(ENDPOINT, {
     method: 'POST',
     headers: {'content-type':'application/json','anthropic-version':'2023-06-01','x-api-key':key},
