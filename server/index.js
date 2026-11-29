@@ -8,6 +8,7 @@ import {executeInference} from './capability-ai.js';
 import {executeGeneration} from './capability-generate.js';
 import {streamGeneration} from './capability-stream.js';
 import {appendUsageRecord,readUsageSummary} from './usage-ledger.js';
+import {parseConsumerCredentials,authorizeConsumer} from './consumer-auth.js';
 import {runBrowserCapability} from './capability-browser-runner.js';
 import {getProviderSummary, saveProviderSettings, discoverProviderModels, getConsumerCatalog} from './provider-settings.js';
 import {runIsolatedBrowserProbe} from './browser-probe-runner.js';
@@ -19,6 +20,7 @@ const host = process.env.HOST || '127.0.0.1';
 const secret = process.env.SYNDAMORPH_POC_API_KEY || '';
 if (secret.length < 24) {console.error('Set SYNDAMORPH_POC_API_KEY (minimum 24 characters).');process.exit(1);}
 const store = new JobStore();
+const consumers = parseConsumerCredentials(process.env.SYNDAMORPH_POC_CONSUMER_KEYS_JSON,secret);
 let probeRunning = false;
 let inferenceRunning = false;
 let generationRunning = false;
@@ -48,7 +50,12 @@ export function createServer() {
       const url = new URL(req.url,'http://localhost');
       if (url.pathname==='/api/health' && req.method==='GET') return send(res,200,{ok:true,engine:'deterministic-mock',version:1});
       if (url.pathname.startsWith('/api/')) {
-        if (!authorized(req.headers['x-api-key'])) return send(res,401,{error:'unauthorized'});
+        const capability=url.pathname.startsWith('/api/capabilities/');
+        const consumer=capability
+          ? authorizeConsumer(req.headers['x-consumer-key'],url.pathname,req.method,consumers)
+          : null;
+        if(capability && !consumer) return send(res,403,{error:'capability_forbidden'});
+        if(!capability && !authorized(req.headers['x-api-key'])) return send(res,401,{error:'unauthorized'});
         if (url.pathname==='/api/provider/config' && req.method==='GET') {
           try{return send(res,200,getProviderSummary());}
           catch{return send(res,503,{error:'config_unavailable'});}
@@ -77,7 +84,7 @@ export function createServer() {
           }
         }
         if (url.pathname==='/api/capabilities/ai/usage' && req.method==='GET') {
-          try{return send(res,200,readUsageSummary());}
+          try{return send(res,200,readUsageSummary({consumerId:consumer.id}));}
           catch{return send(res,503,{error:'usage_logging_unavailable'});}
         }
         if (url.pathname==='/api/capabilities/ai/generate-stream' && req.method==='POST') {
@@ -89,7 +96,7 @@ export function createServer() {
           let started=false;
           try {
             for await(const event of streamGeneration(input)){
-              if(event.type==='final')appendUsageRecord({operation:'ai.generate-stream',result:event.result});
+              if(event.type==='final')appendUsageRecord({operation:'ai.generate-stream',result:event.result,consumerId:consumer.id});
               if(!started){
                 res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8',
                   'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Accel-Buffering':'no'});
@@ -120,7 +127,7 @@ export function createServer() {
           generationRunning=true;
           try {
             const result=await executeGeneration(input);
-            appendUsageRecord({operation:'ai.generate',result});
+            appendUsageRecord({operation:'ai.generate',result,consumerId:consumer.id});
             return send(res,200,result);
           }catch(e){
             const error=['invalid_generation_request','model_not_enabled','streaming_not_implemented',
@@ -143,7 +150,7 @@ export function createServer() {
           inferenceRunning=true;
           try{
             const result=await executeInference(input);
-            appendUsageRecord({operation:'ai.text',result});
+            appendUsageRecord({operation:'ai.text',result,consumerId:consumer.id});
             return send(res,200,result);
           }
           catch(e){
