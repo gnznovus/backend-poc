@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {executeGeneration,validateGenerationRequest,anthropicGenerate,normalizeProviderUsage} from './capability-generate.js';
+import {estimateUsageUsd} from './provider-settings.js';
 const config={apiKey:'private-fixture',model:'claude-haiku-5-5',inputPricePerMillion:0.1,
   outputPricePerMillion:0.5,maxJobBudgetUsd:1,enabled:true};
 const data={provider:'anthropic',model:'claude-haiku-5-5',
@@ -64,4 +65,12 @@ test('provider error sanitization stays generic',async()=>{
   assert.deepEqual(normalizeProviderUsage({input_tokens:2,output_tokens:5}),{
     inputTokens:2,outputTokens:5,cacheReadTokens:0,cacheWriteTokens:0
   });
+});
+
+test('estimated cache billing matches the existing SyndaMorph collaboration formula',()=>{
+ const usage={inputTokens:100,outputTokens:50,cacheReadTokens:1000,cacheWriteTokens:200};
+ const expected=((100+1000*0.1+200*1.25)*config.inputPricePerMillion+
+   50*config.outputPricePerMillion)/1_000_000;
+ assert.equal(estimateUsageUsd(config,usage),expected);
+ assert.ok(estimateUsageUsd(config,usage)>estimateUsageUsd(config,{inputTokens:100,outputTokens:50}));
 });
