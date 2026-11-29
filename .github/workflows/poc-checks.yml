@@ -27,17 +27,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install pinned original renderer dependencies
         run: npm install --prefix renderer --no-audit --no-fund
-      - name: Run original renderer Protocol v2 and real Chromium regressions
-        env:
-          SYNDAMORPH_RENDERER_TOKEN: "ci-renderer-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-          SYNDA_RENDER_TEST_URL: http://127.0.0.1:3000
-        run: |
-          set -e
-          node renderer/server.js &
-          RENDER_PID=$!
-          trap 'kill $RENDER_PID 2>/dev/null || true' EXIT
-          for i in $(seq 1 40); do
-            if curl -fsS -H "X-SyndaMorph-Renderer-Token: $SYNDAMORPH_RENDERER_TOKEN" http://127.0.0.1:3000/healthz >/dev/null; then break; fi
-            sleep .25
-          done
-          node --test renderer/transport.test.js renderer/inspect.test.js renderer/overlap.test.js
+      - name: Run self-hosted original renderer Protocol v2 and real Chromium regressions
+        run: npm run renderer:test
