@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-const SCOPES=new Set(['ai:execute','browser:inspect','catalog:read','usage:read']);
+const SCOPES=new Set(['ai:execute','browser:inspect','catalog:read','usage:read','jobs:legacy']);
 const validId=id=>typeof id==='string'&&/^[a-z][a-z0-9_-]{2,63}$/.test(id);
 function safeEqual(left,right) {
   if(typeof left!=='string'||typeof right!=='string')return false;
@@ -24,6 +24,8 @@ export function parseConsumerCredentials(raw,operatorKey) {
   });
 }
 export function requiredConsumerScope(path,method) {
+  if(path==='/api/jobs'&&method==='POST')return 'jobs:legacy';
+  if(/^\/api\/jobs\/[0-9a-f-]{36}$/.test(path)&&method==='GET')return 'jobs:legacy';
   if(path==='/api/capabilities/ai/catalog'&&method==='GET')return 'catalog:read';
   if(path==='/api/capabilities/ai/usage'&&method==='GET')return 'usage:read';
   if(path==='/api/capabilities/browser/inspect'&&method==='POST')return 'browser:inspect';
