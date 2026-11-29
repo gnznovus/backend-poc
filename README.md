@@ -128,3 +128,9 @@ The authenticated `POST /api/browser/probe` endpoint now executes `server/browse
 To deploy on Plesk: pull the latest backend, retain the previously installed private libraries, run `npm test` through Plesk's `test` command, restart the Node app (no React rebuild needed for this server-side change), then use **Run Chromium probe** in the existing React UI. A passing response returns `ok: true`, both 390px and 1440px viewports, and screenshot hashes. `private_libraries_missing` means the app's `.local-browser-libs/` folder is missing; use `run browser:local:install-all` if so.
 
 The existing `run browser:local:probe` remains a separate command-line diagnostic. This milestone does not authorize untrusted URL capture, remove Playwright's default `--no-sandbox`, or demonstrate concurrent production workloads. Do not expose this endpoint without its API authentication.
+
+### Plesk browser-cache mismatch fix
+
+If the local `run browser:local:probe` succeeds but `POST /api/browser/probe` says `browser_not_installed`, Passenger may resolve a different home/cache directory from the npm runner. The browser subprocess now resolves a cache containing `chromium_headless_shell-*` and explicitly passes `PLAYWRIGHT_BROWSERS_PATH` to its child. For this Plesk experiment, it can also use the verified `demo` user's Playwright cache; the optional `SYNDAMORPH_POC_BROWSER_CACHE` environment variable takes priority if the installation is moved. The API process itself does not inherit the private library path.
+
+After updating the backend, run `npm test` and restart the Node application. Then retry **Run Chromium probe** from the React dashboard. Do not reinstall Chromium or the private libraries unless their folders have been removed.
