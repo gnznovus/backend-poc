@@ -4,6 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {JobStore} from './core.js';
+import {getProviderSummary, saveProviderSettings, discoverProviderModels} from './provider-settings.js';
 import {runIsolatedBrowserProbe} from './browser-probe-runner.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -20,6 +21,17 @@ const authorized = value => {
   const actual=Buffer.from(value);const expected=Buffer.from(secret);
   return actual.length===expected.length && crypto.timingSafeEqual(actual,expected);
 };
+async function readJson(req,max=4096) {
+  if(!(req.headers['content-type']||'').startsWith('application/json'))throw Error('json_required');
+  let size=0;const parts=[];
+  for await (const chunk of req) {
+    size+=chunk.length;
+    if(size>max)throw Error('too_large');
+    parts.push(chunk);
+  }
+  try{return JSON.parse(Buffer.concat(parts).toString('utf8'));}
+  catch{throw Error('invalid_json');}
+}
 const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 
 export function createServer() {
@@ -29,6 +41,24 @@ export function createServer() {
       if (url.pathname==='/api/health' && req.method==='GET') return send(res,200,{ok:true,engine:'deterministic-mock',version:1});
       if (url.pathname.startsWith('/api/')) {
         if (!authorized(req.headers['x-api-key'])) return send(res,401,{error:'unauthorized'});
+        if (url.pathname==='/api/provider/config' && req.method==='GET') {
+          try{return send(res,200,getProviderSummary());}
+          catch{return send(res,503,{error:'config_unavailable'});}
+        }
+        if (url.pathname==='/api/provider/config' && req.method==='PUT') {
+          try{return send(res,200,saveProviderSettings(await readJson(req,4096)));}
+          catch(e) {
+            const error=['invalid_provider_settings','provider_not_configured','json_required','too_large','invalid_json'].includes(e.message)?e.message:'config_unavailable';
+            return send(res,error==='config_unavailable'?503:400,{error});
+          }
+        }
+        if (url.pathname==='/api/provider/models' && req.method==='GET') {
+          try{return send(res,200,{models:await discoverProviderModels()});}
+          catch(e){
+            const error=['provider_not_configured','provider_rate_limited','provider_request_failed','provider_response_invalid'].includes(e.message)?e.message:'config_unavailable';
+            return send(res,error==='provider_rate_limited'?429:503,{error});
+          }
+        }
         if (url.pathname==='/api/browser/probe' && req.method==='POST') {
           if (probeRunning) return send(res,429,{error:'probe_busy'});
           probeRunning = true;
@@ -39,11 +69,15 @@ export function createServer() {
         }
         if (url.pathname==='/api/jobs' && req.method==='POST') {
           if (!(req.headers['content-type']||'').startsWith('application/json')) return send(res,415,{error:'json_required'});
-          let size=0; const parts=[];
-          for await (const chunk of req) {size+=chunk.length;if(size>16384)return send(res,413,{error:'too_large'});parts.push(chunk);}
-          let data;try {data=JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{return send(res,400,{error:'invalid_json'});}
+          let data;
+          try{data=await readJson(req,16384);}
+          catch(e){return send(res,e.message==='too_large'?413:e.message==='json_required'?415:400,{error:e.message});}
           try {const job=store.create(data);return send(res,202,{id:job.id,status:job.status,phase:job.phase});}
-          catch{return send(res,400,{error:'invalid_job'});}
+          catch(e){
+            const allowed=['invalid_job','invalid_source_html','unsupported_html','empty_block','ai_busy','paid_ai_disabled','provider_not_configured','job_budget_exceeded','config_unavailable'];
+            const error=allowed.includes(e.message)?e.message:'invalid_job';
+            return send(res,error==='ai_busy'?429:error==='config_unavailable'?503:400,{error});
+          }
         }
         const match=url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})$/);
         if (match && req.method==='GET') {const job=store.get(match[1]);return send(res,job?200:404,job||{error:'not_found'});}
