@@ -9,16 +9,18 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
   const previous={
     admin:process.env.SYNDAMORPH_POC_API_KEY,
     consumers:process.env.SYNDAMORPH_POC_CONSUMER_KEYS_JSON,
-    usage:process.env.SYNDAMORPH_POC_USAGE_FILE
+    usage:process.env.SYNDAMORPH_POC_USAGE_FILE,
+    claims:process.env.SYNDAMORPH_POC_REQUEST_CLAIMS_DIR
   };
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'backend-http-poc-'));
   const admin=crypto.randomBytes(32).toString('hex');
   const consumer=crypto.randomBytes(32).toString('hex');
   process.env.SYNDAMORPH_POC_API_KEY=admin;
   process.env.SYNDAMORPH_POC_CONSUMER_KEYS_JSON=JSON.stringify([
-    {id:'wordpress_poc',key:consumer,scopes:['usage:read','catalog:read','jobs:legacy']}
+    {id:'wordpress_poc',key:consumer,scopes:['usage:read','catalog:read','jobs:legacy','ai:execute']}
   ]);
   process.env.SYNDAMORPH_POC_USAGE_FILE=path.join(dir,'usage.jsonl');
+  process.env.SYNDAMORPH_POC_REQUEST_CLAIMS_DIR=path.join(dir,'claims');
   let server;
   try {
     const {createServer}=await import('./index.js');
@@ -36,7 +38,19 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
     const body=await usage.json();
     assert.equal(body.consumer,'wordpress_poc');
     assert.equal(body.events,0);
-    assert.equal((await request('/api/capabilities/ai/generate',{'X-Consumer-Key':consumer},'POST')).status,403);
+    // Missing identity rejects before any provider invocation.
+    const generation='/api/capabilities/ai/generate';
+    const body=JSON.stringify({system:'a',input:'b',maxTokens:1});
+    const submit=(id)=>fetch('http://127.0.0.1:'+address.port+generation,{
+      method:'POST',headers:{'X-Consumer-Key':consumer,'Content-Type':'application/json',
+        ...(id?{'X-Request-Id':id}:{})},body
+    });
+    assert.equal((await submit(null)).status,400);
+    const id='34e28e77-4b21-49c9-8b90-f298c705f025';
+    assert.equal((await submit(id)).status,503); // Provider not enabled; claim still persisted.
+    const repeat=await submit(id);
+    assert.equal(repeat.status,409);
+    assert.equal((await repeat.json()).error,'request_already_claimed');
     const models=await request('/api/capabilities/ai/catalog',{'X-Consumer-Key':consumer});
     assert.equal(models.status,503); // No provider key configured; no paid request.
     const operator=await request('/api/provider/config',{'X-API-Key':admin});
@@ -48,6 +62,7 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
     restore('SYNDAMORPH_POC_API_KEY',previous.admin);
     restore('SYNDAMORPH_POC_CONSUMER_KEYS_JSON',previous.consumers);
     restore('SYNDAMORPH_POC_USAGE_FILE',previous.usage);
+    restore('SYNDAMORPH_POC_REQUEST_CLAIMS_DIR',previous.claims);
     fs.rmSync(dir,{recursive:true,force:true});
   }
 });
