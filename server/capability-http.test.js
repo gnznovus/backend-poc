@@ -89,8 +89,11 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
     const exhausted=await submit(quotaId,50000);
     assert.equal(exhausted.status,429);
     assert.equal((await exhausted.json()).error,'consumer_quota_exceeded');
-    assert.equal(fs.existsSync(path.join(dir,'quota','wordpress_poc',
-      new Date().toISOString().slice(0,7)+'.jsonl')),false);
+    // The successful SSE call reserved quota; the rejected request added no entry.
+    const quotaFile=path.join(dir,'quota','wordpress_poc',
+      new Date().toISOString().slice(0,7)+'.jsonl');
+    assert.equal(fs.existsSync(quotaFile),true);
+    assert.equal(fs.readFileSync(quotaFile,'utf8').trim().split('\\n').length,1);
   }finally{
     if(server)await new Promise(resolve=>server.close(resolve));
     const restore=(name,value)=>value===undefined?delete process.env[name]:process.env[name]=value;
