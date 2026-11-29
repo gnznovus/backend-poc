@@ -4,6 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {JobStore} from './core.js';
+import {browserProbe} from './browser-probe.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -12,6 +13,7 @@ const host = process.env.HOST || '127.0.0.1';
 const secret = process.env.SYNDAMORPH_POC_API_KEY || '';
 if (secret.length < 24) {console.error('Set SYNDAMORPH_POC_API_KEY (minimum 24 characters).');process.exit(1);}
 const store = new JobStore();
+let probeRunning = false;
 const send = (res, code, data) => {res.writeHead(code, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
 const authorized = value => {
   if (typeof value !== 'string') return false;
@@ -27,6 +29,14 @@ export function createServer() {
       if (url.pathname==='/api/health' && req.method==='GET') return send(res,200,{ok:true,engine:'deterministic-mock',version:1});
       if (url.pathname.startsWith('/api/')) {
         if (!authorized(req.headers['x-api-key'])) return send(res,401,{error:'unauthorized'});
+        if (url.pathname==='/api/browser/probe' && req.method==='POST') {
+          if (probeRunning) return send(res,429,{error:'probe_busy'});
+          probeRunning = true;
+          try {
+            const result = await browserProbe();
+            return send(res,result.ok?200:503,result);
+          } finally {probeRunning = false;}
+        }
         if (url.pathname==='/api/jobs' && req.method==='POST') {
           if (!(req.headers['content-type']||'').startsWith('application/json')) return send(res,415,{error:'json_required'});
           let size=0; const parts=[];
