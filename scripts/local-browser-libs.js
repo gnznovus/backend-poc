@@ -23,7 +23,8 @@ async function walk(dir,prefix,files=[]) {
 async function install(kind){
   const packageSet = {
     atk: {packages:['libatk1.0-0t64','libatk1.0-0'], prefix:'libatk-1.0.so.'},
-    bridge: {packages:['libatk-bridge2.0-0t64','libatk-bridge2.0-0'], prefix:'libatk-bridge-2.0.so.'}
+    bridge: {packages:['libatk-bridge2.0-0t64','libatk-bridge2.0-0'], prefix:'libatk-bridge-2.0.so.'},
+    xcomposite: {packages:['libxcomposite1'], prefix:'libXcomposite.so.'}
   };
   const selected=packageSet[kind];
   if(!selected)return failed('Unsupported library selection.');
@@ -77,4 +78,4 @@ function probe(){
 }
 if(mode==='install')await install(process.argv[3]||'atk');
 else if(mode==='probe')probe();
-else failed('Usage: node scripts/local-browser-libs.js install atk|bridge OR probe');
+else failed('Usage: node scripts/local-browser-libs.js install atk|bridge|xcomposite OR probe');
