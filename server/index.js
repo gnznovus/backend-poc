@@ -72,6 +72,15 @@ export function createServer() {
             return send(res,error==='config_unavailable'?503:400,{error});
           }
         }
+        if (url.pathname==='/api/capabilities/ai/settings' && req.method==='GET') {
+          try {
+            const summary=getProviderSummary();
+            return send(res,200,{provider:summary.provider,selectedModel:summary.model,
+              enabled:summary.enabled,configured:summary.configured,hasProviderCredential:summary.hasKey,
+              maxJobBudgetUsd:summary.maxJobBudgetUsd,pricing:summary.pricing,
+              pricingSource:'server_reference'});
+          }catch{return send(res,503,{error:'config_unavailable'});}
+        }
         if (url.pathname==='/api/capabilities/ai/catalog' && req.method==='GET') {
           try{return send(res,200,await getConsumerCatalog());}
           catch(e){
