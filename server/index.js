@@ -10,6 +10,7 @@ import {streamGeneration} from './capability-stream.js';
 import {appendUsageRecord,readUsageSummary} from './usage-ledger.js';
 import {parseConsumerCredentials,authorizeConsumer} from './consumer-auth.js';
 import {claimPaidRequest} from './request-claims.js';
+import {admitConsumerInference} from './consumer-admission.js';
 import {runBrowserCapability} from './capability-browser-runner.js';
 import {getProviderSummary, saveProviderSettings, discoverProviderModels, getConsumerCatalog} from './provider-settings.js';
 import {runIsolatedBrowserProbe} from './browser-probe-runner.js';
@@ -91,12 +92,23 @@ export function createServer() {
           try{return send(res,200,readUsageSummary({consumerId:consumer.id}));}
           catch{return send(res,503,{error:'usage_logging_unavailable'});}
         }
-        const claimInference = operation => {
-          try {claimPaidRequest({consumerId:consumer.id,requestId:req.headers['x-request-id'],operation});return null;}
-          catch(e){
-            const allowed=['invalid_request_identity','request_already_claimed','request_claim_unavailable'];
+        const claimInference = (operation,input) => {
+          try {
+            claimPaidRequest({consumerId:consumer.id,requestId:req.headers['x-request-id'],operation});
+            admitConsumerInference({consumer,requestId:req.headers['x-request-id'],operation,input});
+            return null;
+          } catch(e){
+            const allowed=['invalid_request_identity','request_already_claimed','request_claim_unavailable',
+              'invalid_inference_request','invalid_generation_request','model_not_enabled',
+              'job_budget_exceeded','consumer_quota_exceeded','quota_lock_unavailable',
+              'quota_storage_unavailable','invalid_quota_reservation','request_already_reserved',
+              'paid_ai_disabled','provider_not_configured','model_pricing_unavailable','config_unavailable'];
             const error=allowed.includes(e.message)?e.message:'request_claim_unavailable';
-            return {status:error==='request_already_claimed'?409:error==='invalid_request_identity'?400:503,error};
+            const status=error==='request_already_claimed'||error==='request_already_reserved'?409:
+              error==='consumer_quota_exceeded'?429:
+              ['invalid_request_identity','invalid_inference_request','invalid_generation_request',
+                'model_not_enabled','job_budget_exceeded'].includes(error)?400:503;
+            return {status,error};
           }
         };
         if (url.pathname==='/api/capabilities/ai/generate-stream' && req.method==='POST') {
@@ -104,7 +116,7 @@ export function createServer() {
           let input;
           try{input=await readJson(req,9000000);}
           catch(e){return send(res,e.message==='too_large'?413:e.message==='json_required'?415:400,{error:e.message});}
-          const identityError=claimInference('ai.generate-stream');
+          const identityError=claimInference('ai.generate-stream',input);
           if(identityError)return send(res,identityError.status,{error:identityError.error});
           generationRunning=true;
           let started=false;
@@ -138,7 +150,7 @@ export function createServer() {
           let input;
           try{input=await readJson(req,9000000);}
           catch(e){return send(res,e.message==='too_large'?413:e.message==='json_required'?415:400,{error:e.message});}
-          const identityError=claimInference('ai.generate');
+          const identityError=claimInference('ai.generate',input);
           if(identityError)return send(res,identityError.status,{error:identityError.error});
           generationRunning=true;
           try {
@@ -163,7 +175,7 @@ export function createServer() {
           let input;
           try{input=await readJson(req,20000);}
           catch(e){return send(res,e.message==='too_large'?413:e.message==='json_required'?415:400,{error:e.message});}
-          const identityError=claimInference('ai.text');
+          const identityError=claimInference('ai.text',input);
           if(identityError)return send(res,identityError.status,{error:identityError.error});
           inferenceRunning=true;
           try{
