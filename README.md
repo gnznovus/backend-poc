@@ -107,3 +107,16 @@ Only for a Debian/Ubuntu-compatible host that cannot install browser system depe
 No sudo, `dpkg -i`, global `npm` packages, or changes to the live Node environment. The public browser probe endpoint will **not** use these private libraries. The library folder is gitignored.
 
 This may expose the **next** missing shared library; it is a single-dependency experiment, not a full Chromium dependency installer. The host may also block Chromium for other reasons. If the Linux distribution is unsupported or the package cannot be downloaded, the script stops. Do not use this private-library workaround as a production security or reliability solution; request host-provided dependencies or a dedicated browser worker instead.
+
+### Batch rootless dependency scan
+
+Instead of installing missing ELF libraries individually, the Plesk npm runner now supports:
+
+```text
+run browser:local:install-all
+run browser:local:probe
+```
+
+The installer inspects Playwright's trusted Chromium Headless Shell with `ldd`, uses an explicit allowlist of Debian/Ubuntu runtime-library package mappings, downloads missing packages without installing them globally, extracts `.so` files only into `.local-browser-libs/`, and repeats up to six rounds with a 30-package cap. It reports any unknown or unresolved dependencies. No root, no host package modification, and no change to the production Node service environment. The original per-library scripts remain available as a fallback.
+
+This handles ELF linkage only—not possible Chromium process restrictions, NSS database needs, fonts, graphics initialization, sandboxing, or security isolation. The local probe is still required, and this workaround is **not a production-ready replacement** for a properly provisioned browser worker. It also does not automatically apply to the browser API endpoint.
