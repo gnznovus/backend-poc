@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {JobStore} from './core.js';
 import {executeInference} from './capability-ai.js';
+import {executeGeneration} from './capability-generate.js';
 import {runBrowserCapability} from './capability-browser-runner.js';
 import {getProviderSummary, saveProviderSettings, discoverProviderModels} from './provider-settings.js';
 import {runIsolatedBrowserProbe} from './browser-probe-runner.js';
@@ -18,6 +19,7 @@ if (secret.length < 24) {console.error('Set SYNDAMORPH_POC_API_KEY (minimum 24 c
 const store = new JobStore();
 let probeRunning = false;
 let inferenceRunning = false;
+let generationRunning = false;
 let capabilityBrowserRunning = false;
 const send = (res, code, data) => {res.writeHead(code, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
 const authorized = value => {
@@ -62,6 +64,27 @@ export function createServer() {
             const error=['provider_not_configured','provider_rate_limited','provider_request_failed','provider_response_invalid'].includes(e.message)?e.message:'config_unavailable';
             return send(res,error==='provider_rate_limited'?429:503,{error});
           }
+        }
+        if (url.pathname==='/api/capabilities/ai/generate' && req.method==='POST') {
+          if (generationRunning) return send(res,429,{error:'generation_busy'});
+          let input;
+          try{input=await readJson(req,9000000);}
+          catch(e){return send(res,e.message==='too_large'?413:e.message==='json_required'?415:400,{error:e.message});}
+          generationRunning=true;
+          try {
+            const result=await executeGeneration(input);
+            return send(res,200,result);
+          }catch(e){
+            const error=['invalid_generation_request','model_not_enabled','streaming_not_implemented',
+              'job_budget_exceeded','paid_ai_disabled','provider_not_configured','model_pricing_unavailable',
+              'config_unavailable','provider_rate_limited','provider_timeout',
+              'provider_transport_failed','provider_invalid_request','provider_authentication_failed',
+              'provider_billing_required','provider_permission_denied','provider_model_not_found',
+              'provider_unavailable','provider_request_failed','provider_response_invalid'].includes(e.message)
+              ? e.message : 'provider_request_failed';
+            return send(res,error==='generation_busy'||error==='provider_rate_limited'?429:
+              ['invalid_generation_request','model_not_enabled','streaming_not_implemented','job_budget_exceeded'].includes(error)?400:503,{error});
+          }finally{generationRunning=false;}
         }
         if (url.pathname==='/api/capabilities/ai/text' && req.method==='POST') {
           if (inferenceRunning) return send(res,429,{error:'inference_busy'});
