@@ -10,17 +10,19 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
     admin:process.env.SYNDAMORPH_POC_API_KEY,
     consumers:process.env.SYNDAMORPH_POC_CONSUMER_KEYS_JSON,
     usage:process.env.SYNDAMORPH_POC_USAGE_FILE,
-    claims:process.env.SYNDAMORPH_POC_REQUEST_CLAIMS_DIR
+    claims:process.env.SYNDAMORPH_POC_REQUEST_CLAIMS_DIR,
+    quota:process.env.SYNDAMORPH_POC_QUOTA_DIR
   };
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'backend-http-poc-'));
   const admin=crypto.randomBytes(32).toString('hex');
   const consumer=crypto.randomBytes(32).toString('hex');
   process.env.SYNDAMORPH_POC_API_KEY=admin;
   process.env.SYNDAMORPH_POC_CONSUMER_KEYS_JSON=JSON.stringify([
-    {id:'wordpress_poc',key:consumer,scopes:['usage:read','catalog:read','jobs:legacy','ai:execute']}
+    {id:'wordpress_poc',key:consumer,scopes:['usage:read','catalog:read','jobs:legacy','ai:execute'],monthlyUsdLimit:1}
   ]);
   process.env.SYNDAMORPH_POC_USAGE_FILE=path.join(dir,'usage.jsonl');
   process.env.SYNDAMORPH_POC_REQUEST_CLAIMS_DIR=path.join(dir,'claims');
+  process.env.SYNDAMORPH_POC_QUOTA_DIR=path.join(dir,'quota');
   let server;
   try {
     const {createServer}=await import('./index.js');
@@ -63,6 +65,7 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
     restore('SYNDAMORPH_POC_CONSUMER_KEYS_JSON',previous.consumers);
     restore('SYNDAMORPH_POC_USAGE_FILE',previous.usage);
     restore('SYNDAMORPH_POC_REQUEST_CLAIMS_DIR',previous.claims);
+    restore('SYNDAMORPH_POC_QUOTA_DIR',previous.quota);
     fs.rmSync(dir,{recursive:true,force:true});
   }
 });
