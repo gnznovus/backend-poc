@@ -15,8 +15,9 @@ const checkedMoney=value=>isMoney(value)?value:0;
  * Durable POC event journal. Records usage only; never prompts, output, provider keys or images.
  * Not yet a reservation, account-wide spending limit, or multi-consumer billing ledger.
  */
-export function createUsageRecord({operation,result}) {
-  if(!OPERATIONS.has(operation)||!result||typeof result!=='object'||
+export function createUsageRecord({operation,result,consumerId='poc-consumer'}) {
+  if(typeof consumerId!=='string'||!/^[a-z][a-z0-9_-]{2,63}$/.test(consumerId)||
+    !OPERATIONS.has(operation)||!result||typeof result!=='object'||
     !result.usage||typeof result.usage!=='object')throw Error('invalid_usage_event');
   const usage={};
   for(const key of ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens']){
@@ -27,7 +28,7 @@ export function createUsageRecord({operation,result}) {
   const model=result.model;
   if(typeof model!=='string'||!/^[a-z0-9][a-z0-9._-]{1,127}$/i.test(model))throw Error('invalid_usage_event');
   return {
-    id:crypto.randomUUID(),at:new Date().toISOString(),consumer:'poc-consumer',
+    id:crypto.randomUUID(),at:new Date().toISOString(),consumer:consumerId,
     operation,provider:'anthropic',model,usage,
     metering:result.metering==='provider_reported'?'provider_reported':'unavailable',
     estimatedCostUsd:checkedMoney(result.estimatedCostUsd),
@@ -45,10 +46,11 @@ export function appendUsageRecord(input,{filename=currentFile(),fsImpl=fs}={}) {
     return event;
   }catch{throw Error('usage_logging_unavailable');}
 }
-export function readUsageSummary({filename=currentFile(),fsImpl=fs}={}) {
+export function readUsageSummary({filename=currentFile(),fsImpl=fs,consumerId='poc-consumer'}={}) {
+  if(typeof consumerId!=='string'||!/^[a-z][a-z0-9_-]{2,63}$/.test(consumerId))throw Error('usage_logging_unavailable');
   let source='';
   try{
-    if(!fsImpl.existsSync(filename))return {consumer:'poc-consumer',events:0,estimatedCostUsd:0,
+    if(!fsImpl.existsSync(filename))return {consumer:consumerId,events:0,estimatedCostUsd:0,
       usage:{inputTokens:0,outputTokens:0,cacheReadTokens:0,cacheWriteTokens:0},limitations:'single_consumer_poc'};
     if(fsImpl.statSync(filename).size>4_000_000)throw Error();
     source=fsImpl.readFileSync(filename,'utf8');
@@ -59,7 +61,8 @@ export function readUsageSummary({filename=currentFile(),fsImpl=fs}={}) {
     for(const line of source.split('\n')){
       if(!line.trim())continue;
       const item=JSON.parse(line);
-      if(item.consumer!=='poc-consumer'||!OPERATIONS.has(item.operation))throw Error();
+      if(!OPERATIONS.has(item.operation))throw Error();
+      if(item.consumer!==consumerId)continue;
       for(const key of Object.keys(totals)){
         if(!isToken(item.usage?.[key]))throw Error();
         totals[key]+=item.usage[key];
@@ -69,6 +72,6 @@ export function readUsageSummary({filename=currentFile(),fsImpl=fs}={}) {
       count++;
     }
   }catch{throw Error('usage_logging_unavailable');}
-  return {consumer:'poc-consumer',events:count,estimatedCostUsd:cost,
+  return {consumer:consumerId,events:count,estimatedCostUsd:cost,
     usage:totals,limitations:'single_consumer_poc'};
 }
