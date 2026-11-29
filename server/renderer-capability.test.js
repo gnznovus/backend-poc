@@ -64,7 +64,7 @@ test('private renderer cannot be used for arbitrary outbound URLs',async()=>{
 
 test('startup failures expose bounded category only and never disclose host paths',async()=>{
   const req=Readable.from([]);req.method='GET';req.headers={};
-  const res={headersSent:false,writableEnded:false,writeHead(status,headers){this.status=status;this.headersSent=true;},
+  const res={headersSent:false,writableEnded:false,writeHead(status,headers){this.status=status;this.headers=headers;this.headersSent=true;},
     end(body){this.body=body;this.writableEnded=true;}};
   await serveRendererCapability(req,res,'/healthz',{
     secret:'fixture',

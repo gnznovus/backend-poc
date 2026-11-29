@@ -34,5 +34,7 @@ jobs:
           SYNDAMORPH_POC_API_KEY: "ci-gateway-secret-aaaaaaaaaaaaaaaaaaaaaaaa"
           SYNDAMORPH_POC_CONSUMER_KEYS_JSON: '[{"id":"ci_renderer","key":"ci-consumer-key-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","scopes":["browser:inspect"]}]'
         run: npm run renderer:gateway:diagnose
+      - name: Check both startup entry points under Passenger listener behavior
+        run: node --test scripts/renderer-passenger.test.js
       - name: Run self-hosted original renderer Protocol v2 and real Chromium regressions
         run: npm run renderer:test

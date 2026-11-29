@@ -30,14 +30,18 @@ try{
   });
   let data;
   try{data=await response.json();}catch{data=null;}
+  const protocol=response.headers.get('x-syndamorph-inspection-protocol');
+  const build=response.headers.get('x-syndamorph-renderer-build');
+  const validBuild=/^[a-f0-9]{64}$/.test(build||'') && build===data?.build;
+  const healthy=response.status===200 && protocol==='2' && data?.inspectionProtocol===2 && validBuild;
   report('Credential context','ephemeral isolated fixture (not live Plesk)');
   report('Consumer authorization',response.status===403?'FAIL':'accepted');
   report('Gateway HTTP',response.status);
   report('Renderer category',typeof data?.error==='string'?data.error:'none');
-  report('Renderer protocol',response.headers.get('x-syndamorph-inspection-protocol')||'missing');
-  report('Renderer build',/^[a-f0-9]{64}$/.test(response.headers.get('x-syndamorph-renderer-build')||'')?'present':'missing');
-  report('Protocol v2 health',response.status===200&&data?.inspectionProtocol===2?'PASS':'FAIL');
-  if(response.status!==200||data?.inspectionProtocol!==2)process.exitCode=1;
+  report('Renderer protocol',protocol==='2'?'2':'invalid or missing');
+  report('Renderer build',validBuild?'valid and matches health body':'invalid or missing');
+  report('Protocol v2 health',healthy?'PASS':'FAIL');
+  if(!healthy)process.exitCode=1;
 }catch(e){
   const codes=['invalid_consumer_configuration','renderer_consumer_missing','gateway_listener_unavailable'];
   report('Gateway probe',codes.includes(e?.message)?e.message:'gateway_probe_failed');

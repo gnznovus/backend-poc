@@ -20,7 +20,7 @@ The existing backend POC is already deployed to `https://poc.syndacast.com`. To 
 2. Run `npm run renderer:prepare` **once** from the backend project root. This installs pinned `renderer/package.json` dependencies and the renderer-matched Chromium browser. It requires enough filesystem space and a working Playwright host (existing generic browser POC previously succeeded).
 3. Restart the backend Node application so the new capability endpoints load.
 4. In WordPress Playground → SyndaMorph → AI Integration → Provider Connection, click **Run connection test**. The read-only diagnostics now include an independent `renderer` object.
-5. Require `renderer.ok: true`, `renderer.protocol: 2`, and an unbroken 64-character build digest before any paid job. The first browser worker process is lazily spawned on the first actual inspection; health verifies the full original server contract but **does not prove Chromium can render screenshots yet**.
+5. Require `renderer.ok: true`, `renderer.httpStatus: 200`, `renderer.rendererProtocol: 2`, and a valid 64-character `rendererBuild` digest. Browser workers start on the first actual inspection. Use the separate Chromium diagnostic and renderer regression suite to verify browser execution.
 6. Only after health passes, run an isolated read-only inspection acceptance fixture against the endpoint or one bounded Gutenberg job and inspect History. Do not blindly repeat a failed paid job.
 
 The endpoint is authenticated: a direct browser visit without a consumer key must fail (403). Do not put the consumer credential into browser developer tools or share it with chat. The Playground admin UI provides the safe read-only check.
@@ -37,20 +37,26 @@ The endpoint is authenticated: a direct browser visit without a consumer key mus
 
 A WordPress diagnostic with `renderer.code=sm_inspect_unavailable`, `renderer.httpStatus=503` and `rendererProtocol=null` confirms that the authenticated AI gateway is working but the Protocol v2 health response was not obtained. It does not identify which server-side condition occurred.
 
-Backend revisions after `9607885` expose one **fixed non-secret** `rendererCode` on that failure:
+On `poc.syndacast.com`, the original generic 503 became `renderer_listener_bind_failed` after deploying diagnostic commit `43a62d8` and restarting the live application. The regression reproduces the same 503 at that revision for `app.js` and `_passenger.cjs`. Passenger automatically claims the gateway's first HTTP listener and throws when the lazy renderer attempts a second bind. The isolated npm probe runs with Node's ordinary listener behavior.
+
+The fix configures Passenger in the application code. `app.js` disables automatic listener selection and registers only the public server with `listen('passenger')`. The original renderer still binds an ephemeral IPv4 loopback port. Keep the Plesk startup file set to `app.js`, or `_passenger.cjs` on hosts using the CommonJS bridge. Pull the fixed experimental branch, restart this Node app, and rerun WordPress Provider Connection. The fix requires no changes to Plesk-wide settings, credentials, listening ports, or the WordPress plugin.
+
+The backend exposes a **fixed non-secret** failure category:
 
 - `renderer_dependency_missing`: `renderer/node_modules` was not installed or is incomplete. Run `npm run renderer:prepare` from **backend project root**, then restart Passenger/Node.
+- `renderer_passenger_listener_conflict`: the Passenger listener hook rejected a second automatic registration. Verify the application root and the deployed startup entry are running the fixed experimental revision.
 - `renderer_bind_denied` or `renderer_loopback_unavailable`: Plesk process cannot bind its private loopback listener. Check hosting restrictions.
 - `renderer_loopback_refused` or `renderer_loopback_denied`: listener failed or runtime disallows internal loopback connections.
 - `renderer_resource_limit`: process/file descriptor limit reached.
 - `renderer_startup_failed` or `renderer_upstream_failed`: failure is not yet classified; inspect only Plesk's **server-local** Node application logs. Never paste credentials or raw environment variables.
 - `renderer_upstream_timeout`: private renderer did not answer within the configured transport window.
+- `renderer_library_paths_failed`, `renderer_module_load_failed`, `renderer_token_derivation_failed`, `renderer_server_create_failed`, `renderer_listener_bind_failed`, and `renderer_listener_address_failed`: the listed startup phase failed. Only its category is returned.
 
 The read-only WordPress status panel forwards the sanitized code and HTTP status. Do **not** try a paid Production Team job until the status returns a valid Protocol v2 build. Installing Chromium alone does not install `renderer/node_modules` dependencies.
 
 ## Plesk renderer regression runner
 
-As of the self-hosted runner patch, `npm run renderer:test` starts an **ephemeral authenticated renderer listener** itself and cleans it up after the test suite. No external server, port 3999, or environment token configuration is required. Earlier versions of this script invoked `renderer/inspect.test.js` directly, which defaults to `http://127.0.0.1:3999`; that produced 13 identical `ECONNREFUSED` failures without testing the renderer at all.
+`npm run renderer:test` starts an **ephemeral authenticated renderer listener** itself and cleans it up after the test suite. `node --test scripts/renderer-passenger.test.js` exercises both startup files under Passenger-style listener interception using real HTTP and disposable credentials. It verifies public authentication, a shared private listener, and the Protocol v2 build header. GitHub Actions runs both checks with the pinned renderer dependencies.
 
 `renderer:test` is **a regression suite**, not a prerequisite to starting the Plesk backend. Its final cancellation test launches real Chromium and may still fail on a Plesk hosting environment where Chromium dependencies, sandbox permissions, or process accounting are unsuitable. Don't change the inspection or cancellation assertions to hide these problems; treat them as independent evidence.
 

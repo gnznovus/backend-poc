@@ -20,18 +20,29 @@ const MAX_OUTPUT=4*1024*1024;
 const READ_TIMEOUT=90000;
 let renderer=null;
 let starting=null;
+const STARTUP_PHASES=new Set(['library_paths','module_load','token_derivation','server_create','listener_bind','listener_address']);
+
+class RendererStartupError extends Error {
+  constructor(phase,cause) {
+    super('renderer_startup_failed',{cause});
+    this.phase=phase;
+  }
+}
 
 function rendererStartupReason(error) {
-  if (error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND')
+  const phase=error instanceof RendererStartupError ? error.phase : null;
+  const cause=phase ? error.cause : error;
+  if (cause?.code === 'MODULE_NOT_FOUND' || cause?.code === 'ERR_MODULE_NOT_FOUND')
     return 'renderer_dependency_missing';
-  if (error?.code === 'EACCES' || error?.code === 'EPERM')
-    return 'renderer_bind_denied';
-  if (error?.code === 'EADDRNOTAVAIL' || error?.code === 'EAFNOSUPPORT')
-    return 'renderer_loopback_unavailable';
-  if (error?.code === 'EMFILE' || error?.code === 'ENFILE')
+  if (phase === 'listener_bind') {
+    if (cause?.code === 'EACCES' || cause?.code === 'EPERM') return 'renderer_bind_denied';
+    if (cause?.code === 'EADDRNOTAVAIL' || cause?.code === 'EAFNOSUPPORT') return 'renderer_loopback_unavailable';
+    if (typeof cause?.message === 'string' && cause.message.startsWith('http.Server.listen() was called more than once, which is not allowed because Phusion Passenger is in auto-install mode.'))
+      return 'renderer_passenger_listener_conflict';
+  }
+  if (cause?.code === 'EMFILE' || cause?.code === 'ENFILE')
     return 'renderer_resource_limit';
-  const steps=new Set(['module_load','token_derivation','server_create','listener_bind','listener_address']);
-  if(steps.has(error?.rendererPhase))return 'renderer_'+error.rendererPhase+'_failed';
+  if(STARTUP_PHASES.has(phase))return 'renderer_'+phase+'_failed';
   return 'renderer_startup_failed';
 }
 function rendererUpstreamReason(error) {
@@ -53,15 +64,16 @@ async function startRenderer(secret) {
   if(renderer)return renderer;
   if(starting)return starting;
   starting=(async()=>{
-    configurePrivateRendererLibraries();
     // The original renderer remains a distinct authenticated, worker-isolated
     // service, but its listener is restricted to an ephemeral loopback port.
     // Categorize internal startup phases, not exception messages/paths.
     // Hosting wrappers (Passenger) may behave differently from npm-script
     // processes even though both run the same sources.
-    let phase='module_load';
+    let phase='library_paths';
     let server;
     try {
+      configurePrivateRendererLibraries();
+      phase='module_load';
       const {createRendererServer}=require('../renderer/server.js');
       phase='token_derivation';
       const token=crypto.createHmac('sha256',secret).update('syndamorph-renderer-internal-v2').digest('hex');
@@ -82,14 +94,14 @@ async function startRenderer(secret) {
       });
       phase='listener_address';
       const address=server.address();
-      if(!address || typeof address==='string')throw Error('renderer_bind_failed');
+      if(address?.address!=='127.0.0.1' || !Number.isInteger(address.port) || address.port<1)
+        throw Error('renderer_bind_failed');
       renderer={server,origin:'http://127.0.0.1:'+address.port,token};
       server.once('close',()=>{renderer=null;});
       return renderer;
     }catch(error){
       if(server?.listening)server.close();
-      error.rendererPhase=phase;
-      throw error;
+      throw new RendererStartupError(phase,error);
     }
   })();
   try{return await starting;}finally{starting=null;}
