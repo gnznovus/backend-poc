@@ -5,6 +5,11 @@ const path=require('node:path');
 const {createRequire}=require('node:module');
 
 const root=path.resolve(__dirname,'..');
+const localLibraries=path.join(root,'.local-browser-libs');
+if(fs.existsSync(localLibraries)){
+  process.env.LD_LIBRARY_PATH=[localLibraries,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':');
+}
+
 const requireRenderer=createRequire(path.join(root,'renderer','package.json'));
 const report=(key,value)=>console.log(key+': '+value);
 const explain=(error)=>{
