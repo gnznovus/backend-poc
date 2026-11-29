@@ -22,8 +22,6 @@ function App(){
    if(action==='save'){
     const body={model:provider.model,enabled:provider.enabled,
      maxJobBudgetUsd:Number(provider.maxJobBudgetUsd)};
-    if(Number(provider.inputPricePerMillion)>0)body.inputPricePerMillion=Number(provider.inputPricePerMillion);
-    if(Number(provider.outputPricePerMillion)>0)body.outputPricePerMillion=Number(provider.outputPricePerMillion);
     if(providerKey)body.apiKey=providerKey;
     setProvider(await request('/api/provider/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
     setProviderKey('');setMessage('Configuration saved on the backend.');
@@ -45,15 +43,15 @@ function App(){
    <section><h2>AI provider configuration</h2><p>Anthropic · credentials remain on the backend.</p>
     <div className="button-row"><button className="secondary" disabled={!key||configBusy} onClick={()=>configAction('load')}>Load saved settings</button><button className="secondary" disabled={!key||configBusy||!provider.hasKey} onClick={()=>configAction('models')}>Refresh provider models</button></div>
     <label>Anthropic API key {provider.hasKey?'(saved)':'(not saved)'}<input type="password" autoComplete="new-password" value={providerKey} onChange={e=>setProviderKey(e.target.value)} placeholder={provider.hasKey?'Leave empty to retain saved key':'Paste a new key'}/></label>
-    <label>Provider model<select value={provider.model} onChange={e=>change('model',e.target.value)}><option value="">Choose a model</option>{provider.model&&!models.some(x=>x.id===provider.model)&&<option value={provider.model}>{provider.model} (saved)</option>}{models.map(x=><option key={x.id} value={x.id}>{x.label} · {x.id}</option>)}</select></label>
+    <label>Provider model<select value={provider.model} onChange={e=>selectModel(e.target.value)}><option value="">Choose a model</option>{provider.model&&!models.some(x=>x.id===provider.model)&&<option value={provider.model}>{provider.model} (saved)</option>}{models.map(x=><option key={x.id} value={x.id}>{x.label} · {x.id}{x.pricing?` (${x.pricing.input} in / ${x.pricing.output} out per 1M)`:' (pricing unavailable)'}</option>)}</select></label>
     <div className="provider-grid">
-     <label>Input USD per 1M tokens<input type="number" min="0.000001" step="any" value={provider.inputPricePerMillion} onChange={e=>change('inputPricePerMillion',e.target.value)}/></label>
-     <label>Output USD per 1M tokens<input type="number" min="0.000001" step="any" value={provider.outputPricePerMillion} onChange={e=>change('outputPricePerMillion',e.target.value)}/></label>
+     <label>Input USD per 1M tokens<input readOnly value={provider.pricing?.input??provider.inputPricePerMillion??0} aria-label="Automatically resolved input token pricing"/></label>
+     <label>Output USD per 1M tokens<input readOnly value={provider.pricing?.output??provider.outputPricePerMillion??0} aria-label="Automatically resolved output token pricing"/></label>
      <label>Max job budget (USD)<input type="number" min="0.000001" step="any" value={provider.maxJobBudgetUsd} onChange={e=>change('maxJobBudgetUsd',e.target.value)}/></label>
     </div>
-    <p className="muted">Enter verified pricing manually; model discovery does not include prices. Budget admission is a conservative estimate, not a provider billing guarantee.</p>
+    <p className="muted">Prices are automatically resolved from the maintained SyndaMorph reference (verified 2026-11-24), not from Anthropic model discovery. {provider.pricing?.note||'Unknown-price models cannot be enabled for paid jobs.'}</p>
     <label className="toggle"><input type="checkbox" checked={!!provider.enabled} onChange={e=>change('enabled',e.target.checked)}/> Enable paid AI execution (explicit opt-in)</label>
-    <button disabled={!key||configBusy} onClick={()=>configAction('save')}>Save provider settings</button>
+    <button disabled={!key||configBusy||(provider.enabled&&!provider.pricing)} onClick={()=>configAction('save')}>Save provider settings</button>
     {message&&<p role="status" className={message.startsWith('Error:')?'error':'muted'}>{message}</p>}
    </section>
    <section><h2>New production job</h2><label>Workflow<select value={mode} onChange={e=>setMode(e.target.value)}><option value="mock">Mock team (baseline)</option><option value="html">Deterministic HTML → Gutenberg</option><option value="ai">Real AI team (experimental, paid)</option></select></label>
