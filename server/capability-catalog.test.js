@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {getConsumerCatalog, modelPricing} from './provider-settings.js';
 
 test('consumer catalog exposes provider model metadata without credentials',async()=>{
-  const result=await getConsumerCatalog({discover:async()=>[
+  const result=await getConsumerCatalog({
+    summary:()=>({provider:'anthropic',model:'fixture-model',enabled:false,configured:false,maxJobBudgetUsd:1}),
+    discover:async()=>[
     {id:'fixture-model',label:'Fixture Model',pricing:modelPricing('claude-haiku-5-5'),maxOutputTokens:16384},
     {id:'unknown-priced-model',label:'Unknown price',pricing:null,maxOutputTokens:null}
   ]});
