@@ -1,0 +1,34 @@
+# Shared Protocol v2 renderer migration — 2026-11-29
+
+## Why
+
+The original SyndaMorph Gutenberg collaboration job fails with `sm_inspect_config` on shared WordPress Playground because it expects a private Docker renderer and token. The generic `/api/capabilities/browser/inspect` endpoint is intentionally insufficient: the real engine requires inspection protocol 2, versioned renderer-build headers, font evidence, responsive JPEG screenshots, accessibility findings, geometry, visual comparison and widget interactions.
+
+## Implemented
+
+- Vendored the **unchanged** original SyndaMorph `renderer/` CommonJS implementation and tests into this backend POC branch. This includes the original Playwright worker isolation, watchdog, input limits, compare/crop and interactive checks.
+- `server/renderer-capability.js` starts the original server on an **ephemeral 127.0.0.1-only port** when first requested. Its private renderer token is an HMAC derived from the backend operator secret and is never sent to WordPress or browser clients.
+- `/api/capabilities/renderer/{route}` forwards the exact versioned renderer protocol (including HTTP status, `x-syndamorph-inspection-protocol`, `x-syndamorph-renderer-build`, and bounded JSON evidence). No external request destinations are accepted. Supported operations are `healthz`, `render`, `inspect`, `compare`, `crop`, and the original `check-*` methods.
+- Scoped `X-Consumer-Key` with existing `browser:inspect` permission is mandatory for **all** renderer routes, including health. No new WordPress credential or consumer scope is necessary.
+- No AI provider calls, no published block mutations, and no automatic retries occur at this renderer boundary. The original WordPress preflight remains mandatory.
+
+## Plesk backend deployment gate (experimental branch only)
+
+The existing backend POC is already deployed to `https://poc.syndacast.com`. To deploy these changes, update its working tree to `feat/shared-capability-migration-poc` after capturing the current revision. Then, in Plesk's Node.js manager:
+
+1. Use the backend's existing `npm install` action if needed.
+2. Run `npm run renderer:prepare` **once** from the backend project root. This installs pinned `renderer/package.json` dependencies and the renderer-matched Chromium browser. It requires enough filesystem space and a working Playwright host (existing generic browser POC previously succeeded).
+3. Restart the backend Node application so the new capability endpoints load.
+4. In WordPress Playground → SyndaMorph → AI Integration → Provider Connection, click **Run connection test**. The read-only diagnostics now include an independent `renderer` object.
+5. Require `renderer.ok: true`, `renderer.protocol: 2`, and an unbroken 64-character build digest before any paid job. The first browser worker process is lazily spawned on the first actual inspection; health verifies the full original server contract but **does not prove Chromium can render screenshots yet**.
+6. Only after health passes, run an isolated read-only inspection acceptance fixture against the endpoint or one bounded Gutenberg job and inspect History. Do not blindly repeat a failed paid job.
+
+The endpoint is authenticated: a direct browser visit without a consumer key must fail (403). Do not put the consumer credential into browser developer tools or share it with chat. The Playground admin UI provides the safe read-only check.
+
+## Operational constraints
+
+- Separate `renderer/node_modules` required; root `npm install` does not automatically prepare it.
+- The renderer binds loopback only and uses the original process-isolated workers and per-renderer busy gate. Restarting Node resets the local renderer listener.
+- Full Protocol v2 HTML inspections may return megabytes of screenshot evidence. Proxy request limit is 8 MiB and response limit 4 MiB, while the original per-inspection limit remains 3,602,048 bytes. Existing WordPress validation rejects incomplete or mismatched responses.
+- This is a staging backend implementation, not a production deployment. Do not merge to `main` or publish WordPress updater releases from it.
+- The WordPress bridge lives on `SyndaMorph@feat/shared-backend-playground-integration` and keeps the original compiler, Adaptive Surgery, QA and History code unchanged.
