@@ -55,3 +55,16 @@ As of the self-hosted runner patch, `npm run renderer:test` starts an **ephemera
 `renderer:test` is **a regression suite**, not a prerequisite to starting the Plesk backend. Its final cancellation test launches real Chromium and may still fail on a Plesk hosting environment where Chromium dependencies, sandbox permissions, or process accounting are unsuitable. Don't change the inspection or cancellation assertions to hide these problems; treat them as independent evidence.
 
 For the deployed WordPress `renderer.httpStatus=503` fault, use the updated backend failure category (`rendererCode`) from the read-only WordPress connection test. The renderer regression suite's fixed port failure does **not** explain that 503. Install required renderer dependencies with `npm run renderer:prepare` and restart the Node.js app before retesting the capability endpoint.
+
+## Missing Linux shared libraries on Plesk (no terminal/root)
+
+The `renderer:diagnose` output `libatk-1.0.so.0: cannot open shared object file` means the Chromium executable is present, but the hosting OS lacks ATK native dependencies. Plesk's Node.js UI supports **npm scripts only**, so use this safe rootless sequence from **Run Node.js commands** after updating this branch:
+
+1. `npm run renderer:deps` — resolve ELF dependencies using `ldd` against the **renderer-pinned** Playwright Chromium executable, download Debian/Ubuntu packages using `apt-get download` (no installation, sudo, or system changes), and unpack shared libraries into the application's `.local-browser-libs/` folder. Maximum 30 packages; stops on unknown or unavailable packages.
+2. `npm run renderer:diagnose` — launch the actual renderer's Chromium with the private library path and check DOM rendering and screenshot capture.
+3. `npm run renderer:test` — self-contained renderer regression suite, also loading private libraries.
+4. Restart the Plesk Node application, then use the WordPress read-only connection test. The production renderer's child worker also inherits the same local library directory.
+
+**Do not run** `browser:deps` or `browser:local:install-all` merely to fix this renderer: those scripts target the separate generic-browser capability and may inspect a different Chromium binary. Likewise `renderer:prepare` installs Node/browser packages but does not guarantee native host libraries. Do not bypass any QA assertions or mark the renderer healthy based only on the binary file's existence.
+
+If `renderer:deps` reports `No package available`, `Unmapped libraries`, or `Rootless dependency setup stopped`, record that output; this Plesk host may require an administrator to install native system packages or a containerized Playwright runtime.
