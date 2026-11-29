@@ -46,7 +46,11 @@ async function readJson(req,max=4096) {
 }
 const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 
-export function createServer() {
+export function createServer({
+  generate=executeGeneration,
+  stream=streamGeneration,
+  infer=executeInference
+}={}) {
   return http.createServer(async (req,res) => {
     try {
       const url = new URL(req.url,'http://localhost');
@@ -130,7 +134,7 @@ export function createServer() {
           generationRunning=true;
           let started=false;
           try {
-            for await(const event of streamGeneration(input)){
+            for await(const event of stream(input)){
               if(event.type==='final')appendUsageRecord({operation:'ai.generate-stream',result:event.result,consumerId:consumer.id});
               if(!started){
                 res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8',
@@ -163,7 +167,7 @@ export function createServer() {
           if(identityError)return send(res,identityError.status,{error:identityError.error});
           generationRunning=true;
           try {
-            const result=await executeGeneration(input);
+            const result=await generate(input);
             appendUsageRecord({operation:'ai.generate',result,consumerId:consumer.id});
             return send(res,200,result);
           }catch(e){
@@ -188,7 +192,7 @@ export function createServer() {
           if(identityError)return send(res,identityError.status,{error:identityError.error});
           inferenceRunning=true;
           try{
-            const result=await executeInference(input);
+            const result=await infer(input);
             appendUsageRecord({operation:'ai.text',result,consumerId:consumer.id});
             return send(res,200,result);
           }
