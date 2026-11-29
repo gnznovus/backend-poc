@@ -35,7 +35,7 @@ export function runIsolatedBrowserProbe({spawnProcess=spawn, timeoutMs=TIMEOUT_M
         cwd:root,
         detached:process.platform!=='win32',
         stdio:['ignore','pipe','ignore'],
-        env:{...process.env,LD_LIBRARY_PATH:[privateLibs,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')}
+        env:{...Object.fromEntries(Object.entries(process.env).filter(([key])=>!['SYNDAMORPH_POC_API_KEY','NODE_OPTIONS','NODE_EXTRA_CA_CERTS'].includes(key))),LD_LIBRARY_PATH:[privateLibs,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':')}
       });
       timer=setTimeout(()=>{timedOut=true;terminate();finish({ok:false,browser:'chromium',reason:'browser_timeout'});},timeoutMs);
       timer.unref?.();
