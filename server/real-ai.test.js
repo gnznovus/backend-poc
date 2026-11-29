@@ -15,6 +15,8 @@ test('AI input uses the same constrained HTML transport', () => {
   assert.throws(()=>validateInput({...example,sourceHtml:'x'.repeat(12001)}));
 });
 test('four real agent calls compile to native blocks with evidence',async()=>{
+  const previousEnabled=process.env.SYNDAMORPH_POC_ENABLE_PAID_AI;
+  process.env.SYNDAMORPH_POC_ENABLE_PAID_AI='true';
   const previousKey=process.env.SYNDAMORPH_POC_ANTHROPIC_API_KEY;
   const previousModel=process.env.SYNDAMORPH_POC_ANTHROPIC_MODEL;
   process.env.SYNDAMORPH_POC_ANTHROPIC_API_KEY='fixture-placeholder';
@@ -31,6 +33,8 @@ test('four real agent calls compile to native blocks with evidence',async()=>{
     assert.deepEqual(phases,['Source intake','Designer','Developer','Validator']);
     assert.match(result.blockMarkup,/<!-- wp:heading/);
   } finally {
+    if(previousEnabled===undefined)delete process.env.SYNDAMORPH_POC_ENABLE_PAID_AI;
+    else process.env.SYNDAMORPH_POC_ENABLE_PAID_AI=previousEnabled;
     if(previousKey===undefined)delete process.env.SYNDAMORPH_POC_ANTHROPIC_API_KEY;
     else process.env.SYNDAMORPH_POC_ANTHROPIC_API_KEY=previousKey;
     if(previousModel===undefined)delete process.env.SYNDAMORPH_POC_ANTHROPIC_MODEL;
@@ -48,10 +52,12 @@ test('unsupported developer markup fails before delivery',async()=>{
   await assert.rejects(runRealAiJob(example,{call:async()=>({text:JSON.stringify(bad[i++])})}),/unsupported_html/);
 });
 test('provider credentials required and provider error content hidden',async()=>{
-  assert.throws(()=>providerConfig({}),/provider_not_configured/);
+  assert.throws(()=>providerConfig({}),/paid_ai_disabled/);
+  assert.throws(()=>providerConfig({SYNDAMORPH_POC_ENABLE_PAID_AI:'true'}),/provider_not_configured/);
   const fakeFetch=async()=>({ok:false,status:401,json:async()=>({error:'secret detail'})});
   await assert.rejects(anthropicText({
     system:'test',prompt:'test',fetchImpl:fakeFetch,env:{
+      SYNDAMORPH_POC_ENABLE_PAID_AI:'true',
       SYNDAMORPH_POC_ANTHROPIC_API_KEY:'placeholder',
       SYNDAMORPH_POC_ANTHROPIC_MODEL:'model'
     }
