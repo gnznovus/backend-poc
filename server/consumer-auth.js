@@ -1,0 +1,43 @@
+import crypto from 'node:crypto';
+
+const SCOPES=new Set(['ai:execute','browser:inspect','catalog:read','usage:read']);
+const validId=id=>typeof id==='string'&&/^[a-z][a-z0-9_-]{2,63}$/.test(id);
+function safeEqual(left,right) {
+  if(typeof left!=='string'||typeof right!=='string')return false;
+  const a=Buffer.from(left),b=Buffer.from(right);
+  return a.length===b.length&&crypto.timingSafeEqual(a,b);
+}
+export function parseConsumerCredentials(raw,operatorKey) {
+  let input;
+  try{input=JSON.parse(raw||'[]');}catch{throw Error('invalid_consumer_configuration');}
+  if(!Array.isArray(input)||input.length>20)throw Error('invalid_consumer_configuration');
+  const ids=new Set(),keys=new Set();
+  return input.map(row=>{
+    if(!row||typeof row!=='object'||Array.isArray(row)||
+      !validId(row.id)||typeof row.key!=='string'||row.key.length<24||row.key.length>256||
+      row.key===operatorKey||ids.has(row.id)||keys.has(row.key)||
+      !Array.isArray(row.scopes)||!row.scopes.length||
+      !row.scopes.every(scope=>SCOPES.has(scope))||
+      new Set(row.scopes).size!==row.scopes.length)throw Error('invalid_consumer_configuration');
+    ids.add(row.id);keys.add(row.key);
+    return {id:row.id,key:row.key,scopes:new Set(row.scopes)};
+  });
+}
+export function requiredConsumerScope(path,method) {
+  if(path==='/api/capabilities/ai/catalog'&&method==='GET')return 'catalog:read';
+  if(path==='/api/capabilities/ai/usage'&&method==='GET')return 'usage:read';
+  if(path==='/api/capabilities/browser/inspect'&&method==='POST')return 'browser:inspect';
+  if(['/api/capabilities/ai/text','/api/capabilities/ai/generate',
+    '/api/capabilities/ai/generate-stream'].includes(path)&&method==='POST')return 'ai:execute';
+  return null;
+}
+export function authorizeConsumer(value,path,method,credentials) {
+  const scope=requiredConsumerScope(path,method);
+  if(!scope)return null;
+  // Iterate every credential rather than leaking which consumer ID matched.
+  let candidate=null;
+  for(const row of credentials){
+    if(safeEqual(value,row.key))candidate=row;
+  }
+  return candidate?.scopes.has(scope)?{id:candidate.id,scope}:null;
+}
