@@ -30,7 +30,7 @@ export function createServer() {
         if (url.pathname==='/api/jobs' && req.method==='POST') {
           if (!(req.headers['content-type']||'').startsWith('application/json')) return send(res,415,{error:'json_required'});
           let size=0; const parts=[];
-          for await (const chunk of req) {size+=chunk.length;if(size>8192)return send(res,413,{error:'too_large'});parts.push(chunk);}
+          for await (const chunk of req) {size+=chunk.length;if(size>16384)return send(res,413,{error:'too_large'});parts.push(chunk);}
           let data;try {data=JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{return send(res,400,{error:'invalid_json'});}
           try {const job=store.create(data);return send(res,202,{id:job.id,status:job.status,phase:job.phase});}
           catch{return send(res,400,{error:'invalid_job'});}
