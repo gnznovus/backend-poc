@@ -16,6 +16,8 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Install original Protocol v2 renderer dependencies
         run: npm install --prefix renderer --no-audit --no-fund
+      - name: Install Chromium for original visual-contract tests
+        run: cd renderer && npx playwright install --with-deps chromium
       - run: npm test
       - name: Original renderer transport/contract regression
         run: node --test renderer/transport.test.js renderer/inspect.test.js renderer/overlap.test.js
