@@ -116,7 +116,9 @@ test('section inspection hashes only the visible, decoded original image',async(
 });
 
 test('inspection shares a fragment origin and measures effective unsupported styles',async()=>{
-    const html='<style>section>div{max-width:44rem;margin:auto}h2{font:700 60px system-ui;text-wrap:balance}a{display:inline-block}@media(max-width:480px){a{width:100%}}</style><section><div><h2>A calm, considered place to stay</h2><a href="#rooms">See rooms</a></div></section>';
+    // A fixed-width 18ch heading makes natural wrapping 3 words / 1 word
+    // while balance must produce 2 / 2 regardless of OS system fonts.
+    const html='<style>section>div{max-width:44rem;margin:auto}h2{font:20px/1 monospace;width:18ch;text-wrap:balance}a{display:inline-block}@media(max-width:480px){a{width:100%}}</style><section><div><h2>aaaa aaaa aaaa aaaa</h2><a href="#rooms">See rooms</a></div></section>';
     const {evidence}=await request('/inspect',html,[375,768,1440]);
     const byWidth=Object.fromEntries(evidence.map(sample=>[sample.width,sample.snapshot.elements]));
     for(const elements of Object.values(byWidth)) {
