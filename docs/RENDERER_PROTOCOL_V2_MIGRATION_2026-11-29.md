@@ -68,3 +68,9 @@ The `renderer:diagnose` output `libatk-1.0.so.0: cannot open shared object file`
 **Do not run** `browser:deps` or `browser:local:install-all` merely to fix this renderer: those scripts target the separate generic-browser capability and may inspect a different Chromium binary. Likewise `renderer:prepare` installs Node/browser packages but does not guarantee native host libraries. Do not bypass any QA assertions or mark the renderer healthy based only on the binary file's existence.
 
 If `renderer:deps` reports `No package available`, `Unmapped libraries`, or `Rootless dependency setup stopped`, record that output; this Plesk host may require an administrator to install native system packages or a containerized Playwright runtime.
+
+## Isolated gateway probe in Plesk npm commands
+
+`npm run renderer:gateway:diagnose` creates a disposable, in-process backend API bound only to an ephemeral 127.0.0.1 port, with randomly generated temporary operator/consumer credentials initialized **before** dynamically loading the backend. It must not require `SYNDAMORPH_POC_API_KEY` or `SYNDAMORPH_POC_CONSUMER_KEYS_JSON` in Plesk's npm-command runner and must not ask operators to paste production credentials. It performs no paid inference.
+
+A passing result verifies the current code's consumer-auth, renderer loopback and Protocol v2 health path in the npm-script process. It **does not** verify the already-running Passenger process, its environment, deployment routing, or the live WordPress consumer. If WordPress continues to return 503 despite this probe passing, investigate that distinction rather than repeating Chromium tests.
