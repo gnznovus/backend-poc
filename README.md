@@ -69,3 +69,30 @@ Example source:
 Select **Real HTML → Gutenberg** in either UI and submit. The API job JSON uses `{"mode":"html","title":"Hotel demo","sourceHtml":"<h1>Hotel demo</h1><p>Welcome.</p>"}`.
 
 To deploy: update `backend-poc` on Plesk, run `npm install`, `npm run build`, `npm test`, restart `app.js`, then install the matching new `consumer-poc` plugin. Test Gutenberg edit/save and check job `result.engine === "html-core-v1"`. Keep the old mock mode as control.
+
+## Chromium capability gate (Plesk)
+
+A small browser probe is available **only through the existing authenticated Node API**:
+
+```http
+POST /api/browser/probe
+X-API-Key: <the same POC API key>
+```
+
+It loads a fixed HTML/CSS fixture in isolated Chromium contexts at **390px and 1440px**, verifies computed style and bounding-box geometry, captures PNG screenshots in memory, hashes the screenshot bytes, and closes the browser. It does not accept user-provided HTML, URLs, or screenshot paths. Only **one probe runs at a time**. A successful response includes `ok: true`, two viewport measurements, screenshot byte counts and SHA-256 hashes, and duration. A failure returns `503` with a sanitized reason (such as `browser_not_installed`, `missing_system_libraries`, or `browser_launch_failed`). Logs may have additional local system details.
+
+### Plesk installation and verification
+
+1. Pull the latest `backend-poc` files into the existing application root and keep startup file `app.js`.
+2. In Plesk's Node.js shell, run `npm install` and `npx playwright install chromium --only-shell`. Browser binaries require disk space and install into the runtime user's browser cache.
+3. If Chromium reports missing OS libraries, that requires host administrator privileges or a dedicated worker/container. **Do not run `--no-sandbox` or disable the sandbox just to force success.** The Playwright-managed Chromium headless launch may require host sandbox support; record the actual failure.
+4. Run `npm test`, `npm run build`, and restart the Node app.
+5. From a trusted terminal with the existing secret configured, call:
+
+```bash
+curl -sS -i -X POST 'https://poc.syndacast.com/api/browser/probe' -H "X-API-Key: $SYNDAMORPH_POC_API_KEY"
+```
+
+You can instead run `npm run probe` locally in the backend directory to test Chromium without an API request. **Do not paste the key or an authenticated command containing its literal value into a screenshot, issue, or public chat.**
+
+Passing this probe demonstrates one-off Chromium launch, render, screenshot and cleanup **on that Plesk environment**. It does **not** prove real URL capture, concurrency under load, sustained resource usage, or security isolation for arbitrary websites. If browser startup fails due to Plesk restrictions, move browser execution into a separately controlled Docker worker and keep the same Node-facing API contract.
