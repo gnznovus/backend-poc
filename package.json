@@ -7,11 +7,13 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "start": "node app.js",
-    "test": "node --test server/*.test.js"
+    "test": "node --test server/*.test.js",
+    "probe": "node scripts/probe.js"
   },
   "dependencies": {
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "playwright": "^1.56.0"
   },
   "devDependencies": {
     "vite": "^7.0.0"
