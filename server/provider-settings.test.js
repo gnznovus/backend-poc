@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {getProviderSummary,getProviderConfig,saveProviderSettings,discoverProviderModels,
+import {getProviderSummary,getProviderConfig,saveProviderSettings,discoverProviderModels,modelPricing,
   authorizeJobBudget} from './provider-settings.js';
 
 test('encrypted settings persist and never return a credential',async()=>{
@@ -26,11 +26,16 @@ test('encrypted settings persist and never return a credential',async()=>{
       assert.equal(opts.headers['x-api-key'],'test-private-credential-value');
       return {ok:true,json:async()=>({data:[{id:'claude-model-fixture',display_name:'Fixture model'}]})};
     }});
-    assert.deepEqual(catalog,[{id:'claude-model-fixture',label:'Fixture model'}]);
-    const configured=saveProviderSettings({model:'claude-model-fixture',
-      inputPricePerMillion:0.1,outputPricePerMillion:0.5,maxJobBudgetUsd:1,enabled:true});
+    assert.deepEqual(catalog,[{id:'claude-model-fixture',label:'Fixture model',pricing:null}]);
+    assert.deepEqual(modelPricing('claude-haiku-5-5').input,0.1);
+    assert.deepEqual(modelPricing('claude-haiku-5-5').output,0.5);
+    const configured=saveProviderSettings({model:'claude-haiku-5-5',maxJobBudgetUsd:1,enabled:true});
     assert.equal(configured.enabled,true);
     assert.equal(getProviderConfig().apiKey,'test-private-credential-value');
+    assert.equal(getProviderSummary().inputPricePerMillion,0.1);
+    assert.equal(getProviderSummary().outputPricePerMillion,0.5);
+    assert.throws(()=>saveProviderSettings({model:'claude-model-fixture',enabled:true}),/provider_not_configured/);
+    assert.throws(()=>saveProviderSettings({inputPricePerMillion:0.001}),/pricing_managed_by_server/);
     assert.ok(authorizeJobBudget(getProviderConfig())<1);
     const replaced=saveProviderSettings({apiKey:'second-private-credential-value'});
     assert.equal(replaced.enabled,false);
