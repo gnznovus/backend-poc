@@ -24,6 +24,7 @@ function extractStrictHtml(value) {
   return value.trim();
 }
 export function providerConfig(env = process.env) {
+  if (env.SYNDAMORPH_POC_ENABLE_PAID_AI !== 'true') throw new Error('paid_ai_disabled');
   const key = env.SYNDAMORPH_POC_ANTHROPIC_API_KEY || '';
   const model = env.SYNDAMORPH_POC_ANTHROPIC_MODEL || '';
   if (!key || !model) throw new Error('provider_not_configured');
@@ -101,7 +102,7 @@ export async function runRealAiJob(input, {call = anthropicText, onPhase = () =>
   } catch (error) {
     // Never expose raw provider content or secret-bearing errors to API clients.
     const code=String(error?.message || '');
-    const permitted=['invalid_source_html','provider_not_configured','provider_rate_limited','provider_request_failed','provider_response_invalid',
+    const permitted=['invalid_source_html','paid_ai_disabled','provider_not_configured','provider_rate_limited','provider_request_failed','provider_response_invalid',
       'provider_json_invalid','provider_html_invalid','provider_empty_output','provider_output_truncated',
       'intake_invalid','validator_invalid','validator_rejected','call_limit','unsupported_html','empty_block'];
     throw new Error(permitted.includes(code)?code:(combined.aborted?'ai_timeout':'ai_pipeline_failed'));
