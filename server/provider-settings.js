@@ -5,7 +5,8 @@ import {fileURLToPath} from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const directory = path.join(root, '.poc-private');
-const file = path.join(directory, 'provider.enc.json');
+const defaultFile = path.join(directory, 'provider.enc.json');
+const configFile = () => process.env.SYNDAMORPH_POC_CONFIG_FILE || defaultFile;
 const endpoint = 'https://api.anthropic.com/v1/models';
 const defaults = Object.freeze({provider:'anthropic', model:'', maxJobBudgetUsd:1, inputPricePerMillion:0, outputPricePerMillion:0, enabled:false});
 const token = () => {
@@ -16,7 +17,7 @@ const token = () => {
 
 function read() {
   try {
-    const envelope=JSON.parse(fs.readFileSync(file,'utf8'));
+    const envelope=JSON.parse(fs.readFileSync(configFile(),'utf8'));
     if(envelope.version!==1)throw Error('config_unavailable');
     const decipher=crypto.createDecipheriv('aes-256-gcm',token(),Buffer.from(envelope.iv,'base64'));
     decipher.setAuthTag(Buffer.from(envelope.tag,'base64'));
@@ -28,17 +29,19 @@ function read() {
   }
 }
 function write(data) {
-  fs.mkdirSync(directory,{recursive:true,mode:0o700});
-  fs.chmodSync(directory,0o700);
+  const target=configFile();
+  const parent=path.dirname(target);
+  fs.mkdirSync(parent,{recursive:true,mode:0o700});
+  fs.chmodSync(parent,0o700);
   const iv=crypto.randomBytes(12);
   const cipher=crypto.createCipheriv('aes-256-gcm',token(),iv);
   const ciphertext=Buffer.concat([cipher.update(JSON.stringify(data),'utf8'),cipher.final()]);
   const envelope={version:1,iv:iv.toString('base64'),tag:cipher.getAuthTag().toString('base64'),data:ciphertext.toString('base64')};
-  const tmp=path.join(directory,'.provider-'+crypto.randomUUID()+'.tmp');
+  const tmp=path.join(parent,'.provider-'+crypto.randomUUID()+'.tmp');
   try {
     fs.writeFileSync(tmp,JSON.stringify(envelope),{encoding:'utf8',mode:0o600,flag:'wx'});
-    fs.renameSync(tmp,file);
-    fs.chmodSync(file,0o600);
+    fs.renameSync(tmp,target);
+    fs.chmodSync(target,0o600);
   } finally {try{fs.unlinkSync(tmp);}catch{}}
 }
 const money=(value,max=100)=>typeof value==='number'&&Number.isFinite(value)&&value>0&&value<=max;
