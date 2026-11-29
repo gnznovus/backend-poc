@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {JobStore} from './core.js';
 import {executeInference} from './capability-ai.js';
+import {runBrowserCapability} from './capability-browser-runner.js';
 import {getProviderSummary, saveProviderSettings, discoverProviderModels} from './provider-settings.js';
 import {runIsolatedBrowserProbe} from './browser-probe-runner.js';
 
@@ -17,6 +18,7 @@ if (secret.length < 24) {console.error('Set SYNDAMORPH_POC_API_KEY (minimum 24 c
 const store = new JobStore();
 let probeRunning = false;
 let inferenceRunning = false;
+let capabilityBrowserRunning = false;
 const send = (res, code, data) => {res.writeHead(code, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));};
 const authorized = value => {
   if (typeof value !== 'string') return false;
@@ -79,6 +81,18 @@ export function createServer() {
             return send(res,error==='inference_busy'||error==='provider_rate_limited'?429:
               error==='invalid_inference_request'?400:503,{error});
           } finally {inferenceRunning=false;}
+        }
+        if (url.pathname==='/api/capabilities/browser/inspect' && req.method==='POST') {
+          if (capabilityBrowserRunning) return send(res,429,{error:'browser_busy'});
+          let input;
+          try{input=await readJson(req,20000);}
+          catch(e){return send(res,e.message==='too_large'?413:e.message==='json_required'?415:400,{error:e.message});}
+          capabilityBrowserRunning=true;
+          try {
+            const result=await runBrowserCapability(input);
+            return send(res,result.ok?200:result.error==='invalid_browser_request'?400:503,result);
+          } catch {return send(res,400,{error:'invalid_browser_request'});}
+          finally {capabilityBrowserRunning=false;}
         }
         if (url.pathname==='/api/browser/probe' && req.method==='POST') {
           if (probeRunning) return send(res,429,{error:'probe_busy'});
