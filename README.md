@@ -1,3 +1,7 @@
+## Architecture POC findings (2026-11-29)
+
+**Feasibility verdict: PASS (POC).** See [evidence matrix and lead handoff](docs/ARCHITECTURE_POC_RESULTS_2026-11-29.md). A React-initiated real AI job completed; the WordPress-initiated real AI job traversed all four phases and returned an intentional validator rejection, proving the round trip and error reporting. Gutenberg draft import was verified separately with the mock pipeline. **A real-AI result imported through WordPress has not been demonstrated**; the POC is not a production-readiness certification.
+
 # SyndaMorph Hub architecture POC
 
 **Disposable experiment.** A React operations UI backed by a standalone Node.js API. It simulates SyndaMorph's Source Intake → Designer → Developer → Validator pipeline and returns a deterministic Gutenberg page. No AI providers, WordPress internals, database, or production SyndaMorph code are used.
