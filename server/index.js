@@ -7,6 +7,7 @@ import {JobStore} from './core.js';
 import {executeInference} from './capability-ai.js';
 import {executeGeneration} from './capability-generate.js';
 import {streamGeneration} from './capability-stream.js';
+import {appendUsageRecord,readUsageSummary} from './usage-ledger.js';
 import {runBrowserCapability} from './capability-browser-runner.js';
 import {getProviderSummary, saveProviderSettings, discoverProviderModels, getConsumerCatalog} from './provider-settings.js';
 import {runIsolatedBrowserProbe} from './browser-probe-runner.js';
@@ -75,6 +76,10 @@ export function createServer() {
             return send(res,error==='provider_rate_limited'?429:503,{error});
           }
         }
+        if (url.pathname==='/api/capabilities/ai/usage' && req.method==='GET') {
+          try{return send(res,200,readUsageSummary());}
+          catch{return send(res,503,{error:'usage_logging_unavailable'});}
+        }
         if (url.pathname==='/api/capabilities/ai/generate-stream' && req.method==='POST') {
           if (generationRunning) return send(res,429,{error:'generation_busy'});
           let input;
@@ -84,6 +89,7 @@ export function createServer() {
           let started=false;
           try {
             for await(const event of streamGeneration(input)){
+              if(event.type==='final')appendUsageRecord({operation:'ai.generate-stream',result:event.result});
               if(!started){
                 res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8',
                   'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Accel-Buffering':'no'});
@@ -99,7 +105,7 @@ export function createServer() {
               'provider_rate_limited','provider_timeout','provider_transport_failed',
               'provider_invalid_request','provider_authentication_failed','provider_billing_required',
               'provider_permission_denied','provider_model_not_found','provider_unavailable',
-              'provider_request_failed','provider_response_invalid','provider_incomplete']);
+              'provider_request_failed','provider_response_invalid','provider_incomplete','usage_logging_unavailable']);
             const error=allowed.has(e.message)?e.message:'provider_request_failed';
             if(started){res.write('data: '+JSON.stringify({type:'error',error})+'\n\n');res.end();}
             else return send(res,error==='provider_rate_limited'?429:
@@ -114,6 +120,7 @@ export function createServer() {
           generationRunning=true;
           try {
             const result=await executeGeneration(input);
+            appendUsageRecord({operation:'ai.generate',result});
             return send(res,200,result);
           }catch(e){
             const error=['invalid_generation_request','model_not_enabled','streaming_not_implemented',
@@ -121,7 +128,8 @@ export function createServer() {
               'config_unavailable','provider_rate_limited','provider_timeout',
               'provider_transport_failed','provider_invalid_request','provider_authentication_failed',
               'provider_billing_required','provider_permission_denied','provider_model_not_found',
-              'provider_unavailable','provider_request_failed','provider_response_invalid'].includes(e.message)
+              'provider_unavailable','provider_request_failed','provider_response_invalid',
+              'usage_logging_unavailable'].includes(e.message)
               ? e.message : 'provider_request_failed';
             return send(res,error==='generation_busy'||error==='provider_rate_limited'?429:
               ['invalid_generation_request','model_not_enabled','streaming_not_implemented','job_budget_exceeded'].includes(error)?400:503,{error});
@@ -133,14 +141,19 @@ export function createServer() {
           try{input=await readJson(req,20000);}
           catch(e){return send(res,e.message==='too_large'?413:e.message==='json_required'?415:400,{error:e.message});}
           inferenceRunning=true;
-          try{return send(res,200,await executeInference(input));}
+          try{
+            const result=await executeInference(input);
+            appendUsageRecord({operation:'ai.text',result});
+            return send(res,200,result);
+          }
           catch(e){
             const allowed=new Set(['invalid_inference_request','paid_ai_disabled','provider_not_configured',
               'model_pricing_unavailable','job_budget_exceeded','config_unavailable','provider_invalid_request',
               'provider_authentication_failed','provider_billing_required','provider_permission_denied',
               'provider_model_not_found','provider_timeout','provider_unavailable',
               'provider_transport_failed','provider_rate_limited','provider_request_failed',
-              'provider_response_invalid','provider_output_truncated','provider_empty_output']);
+              'provider_response_invalid','provider_output_truncated','provider_empty_output',
+              'usage_logging_unavailable']);
             const error=allowed.has(e.message)?e.message:'provider_request_failed';
             return send(res,error==='inference_busy'||error==='provider_rate_limited'?429:
               error==='invalid_inference_request'?400:503,{error});
