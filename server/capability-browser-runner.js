@@ -33,7 +33,7 @@ export function runBrowserCapability(input,{spawnProcess=spawn,timeoutMs=30000}=
       timer.unref?.();
       child.stdout.on('data',chunk=>{
         bytes+=chunk.length;
-        if(bytes>64000){kill();finish({ok:false,error:'browser_output_too_large'});}
+        if(bytes>3200000){kill();finish({ok:false,error:'browser_output_too_large'});}
         else output+=chunk.toString('utf8');
       });
       child.on('error',()=>finish({ok:false,error:'browser_unavailable'}));
