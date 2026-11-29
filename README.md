@@ -134,3 +134,29 @@ The existing `run browser:local:probe` remains a separate command-line diagnosti
 If the local `run browser:local:probe` succeeds but `POST /api/browser/probe` says `browser_not_installed`, Passenger may resolve a different home/cache directory from the npm runner. The browser subprocess now resolves a cache containing `chromium_headless_shell-*` and explicitly passes `PLAYWRIGHT_BROWSERS_PATH` to its child. For this Plesk experiment, it can also use the verified `demo` user's Playwright cache; the optional `SYNDAMORPH_POC_BROWSER_CACHE` environment variable takes priority if the installation is moved. The API process itself does not inherit the private library path.
 
 After updating the backend, run `npm test` and restart the Node application. Then retry **Run Chromium probe** from the React dashboard. Do not reinstall Chromium or the private libraries unless their folders have been removed.
+
+
+## Experimental real AI workflow (integration checkpoint, not final production POC)
+
+The backend now has a third job mode, `ai`, alongside the unchanged `mock` and `html` baselines. Both the React control panel and the separate `consumer-poc` WordPress plugin can submit it. This code path is **not deployed or live-provider verified merely because it is committed**.
+
+Configure these secrets **only on the Node/Plesk server**:
+
+- `SYNDAMORPH_POC_ANTHROPIC_API_KEY`: a dedicated Anthropic API credential, never the WordPress transport key.
+- `SYNDAMORPH_POC_ANTHROPIC_MODEL`: the **exact provider API model identifier** approved for the experiment (do not infer an identifier from a product name).
+
+The existing `SYNDAMORPH_POC_API_KEY` continues to authenticate the dashboard and WordPress consumer. Never paste the provider credential into WordPress or React. Restart the Node app after configuring the server secrets. Missing configuration produces a failed job with `provider_not_configured`, not a mock fallback.
+
+Submit `{"mode":"ai","title":"Hotel demo","sourceHtml":"<h1>Hotel demo</h1><p>Welcome to our hotel.</p>"}` via the normal authenticated POST `/api/jobs`. Poll `GET /api/jobs/{id}` and import the returned Gutenberg draft from WordPress **only when completed**. The backend admits one AI job at a time, makes at most four model calls (intake, Designer, Developer, Validator), uses strict JSON contracts, caps model output to 2,048 tokens per call, times out calls, rejects unsupported markup and fails closed on negative validation. It preserves phase history and provider usage counts. This is paid usage whenever valid credentials are configured.
+
+**Limits:** This is an integration adapter, not a migration of the real SyndaMorph collaborative team. It currently accepts only the strict plain `h1`–`h6`/`p` subset, and the Validator performs model review plus deterministic HTML compilation. No real-site URL capture, visual comparison, adaptive surgery, WordPress editor/frontend visual QA, persistent job storage, or currency-denominated per-job budget enforcement is implemented here. The standalone Chromium probe remains separate. **Do not interpret four sequential role calls as proof of production-quality autonomous collaboration.** Do not use this experimental mode with untrusted clients or open public access.
+
+### Validation gates
+
+1. Run `npm ci && npm test && npm run build` (GitHub Actions `POC checks` also runs these without any paid API calls).
+2. Verify the original mock/HTML jobs and existing WordPress draft import still work.
+3. Set the exact approved model and credential; obtain explicit approval for live provider usage and its budget before initiating paid jobs.
+4. Execute one small real provider job; inspect phases, usage, provider failures and Gutenberg validity in WordPress. Failed paid jobs still count toward the allowed validation runs.
+5. Only after this checkpoint passes: integrate the shared real-site browser capture, original SyndaMorph compiler, evidence-driven QA/surgery and budget enforcement. Those are **not complete** in this POC.
+
+Do not change `gnznovus/SyndaMorph` main, its released v0.11.1, or the existing feature branch as part of this disposable experiment.
