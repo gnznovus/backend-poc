@@ -18,9 +18,11 @@ export function parseConsumerCredentials(raw,operatorKey) {
       row.key===operatorKey||ids.has(row.id)||keys.has(row.key)||
       !Array.isArray(row.scopes)||!row.scopes.length||
       !row.scopes.every(scope=>SCOPES.has(scope))||
+      (row.scopes.includes('ai:execute') && !(typeof row.monthlyUsdLimit==='number' &&
+        Number.isFinite(row.monthlyUsdLimit) && row.monthlyUsdLimit>0 && row.monthlyUsdLimit<=1000))||
       new Set(row.scopes).size!==row.scopes.length)throw Error('invalid_consumer_configuration');
     ids.add(row.id);keys.add(row.key);
-    return {id:row.id,key:row.key,scopes:new Set(row.scopes)};
+    return {id:row.id,key:row.key,scopes:new Set(row.scopes),monthlyUsdLimit:row.monthlyUsdLimit??null};
   });
 }
 export function requiredConsumerScope(path,method) {
@@ -41,5 +43,5 @@ export function authorizeConsumer(value,path,method,credentials) {
   for(const row of credentials){
     if(safeEqual(value,row.key))candidate=row;
   }
-  return candidate?.scopes.has(scope)?{id:candidate.id,scope}:null;
+  return candidate?.scopes.has(scope)?{id:candidate.id,scope,monthlyUsdLimit:candidate.monthlyUsdLimit}:null;
 }
