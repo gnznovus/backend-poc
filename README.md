@@ -8,6 +8,8 @@
 
 ## Run
 
+For the isolated Linux stack, archived GEN-000002 replay, and test commands, see [Local Docker migration audit](docs/LOCAL_DOCKER_AUDIT.md). The [compatibility matrix](docs/BACKEND_MIGRATION_AUDIT.md) records local evidence and the remaining hosted gates.
+
 Requires Node.js 22+. In PowerShell:
 
 ```powershell
@@ -129,13 +131,13 @@ This handles ELF linkage only—not possible Chromium process restrictions, NSS 
 
 The authenticated `POST /api/browser/probe` endpoint now executes `server/browser-probe-child.js` as a separate process through `server/browser-probe-runner.js`. Its environment includes the private `.local-browser-libs/` directory in `LD_LIBRARY_PATH`, **without modifying the Node API process environment** or forwarding the API secret. The runner enforces one concurrent probe (existing API gate), 30s wall-clock timeout, 64 KiB output cap, subprocess-group termination on timeout, and sanitized JSON responses. This is process separation, **not a sandbox/security boundary**.
 
-To deploy on Plesk: pull the latest backend, retain the previously installed private libraries, run `npm test` through Plesk's `test` command, restart the Node app (no React rebuild needed for this server-side change), then use **Run Chromium probe** in the existing React UI. A passing response returns `ok: true`, both 390px and 1440px viewports, and screenshot hashes. `private_libraries_missing` means the app's `.local-browser-libs/` folder is missing; use `run browser:local:install-all` if so.
+For an approved Plesk deployment, retain the previously installed private libraries, run `npm test`, restart the Node app, then use **Run Chromium probe** in the React UI. The probe returns `ok: true`, both 390px and 1440px viewports, and screenshot hashes. The worker can use system libraries or augment them with the app's existing `.local-browser-libs` directory. Run the rootless dependency commands only when the Chromium diagnostic identifies a missing native library.
 
 The existing `run browser:local:probe` remains a separate command-line diagnostic. This milestone does not authorize untrusted URL capture, remove Playwright's default `--no-sandbox`, or demonstrate concurrent production workloads. Do not expose this endpoint without its API authentication.
 
 ### Plesk browser-cache mismatch fix
 
-If the local `run browser:local:probe` succeeds but `POST /api/browser/probe` says `browser_not_installed`, Passenger may resolve a different home/cache directory from the npm runner. The browser subprocess now resolves a cache containing `chromium_headless_shell-*` and explicitly passes `PLAYWRIGHT_BROWSERS_PATH` to its child. For this Plesk experiment, it can also use the verified `demo` user's Playwright cache; the optional `SYNDAMORPH_POC_BROWSER_CACHE` environment variable takes priority if the installation is moved. The API process itself does not inherit the private library path.
+The browser subprocess selects a usable executable matching its Playwright revision. It checks an existing Playwright override, the optional shared `SYNDAMORPH_POC_BROWSER_CACHE`, the default cache, and the verified Plesk install. The Protocol v2 renderer also accepts a renderer-specific `SYNDAMORPH_RENDERER_BROWSER_CACHE` override. Cache and private-library changes apply only to the worker. See the [GEN-000002 root cause](docs/BACKEND_MIGRATION_AUDIT.md#gen-000002-root-cause).
 
 After updating the backend, run `npm test` and restart the Node application. Then retry **Run Chromium probe** from the React dashboard. Do not reinstall Chromium or the private libraries unless their folders have been removed.
 

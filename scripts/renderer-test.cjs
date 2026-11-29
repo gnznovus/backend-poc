@@ -31,7 +31,9 @@ async function main() {
     if(!address || typeof address==='string')throw Error('renderer_test_bind_failed');
     const tests=['transport.test.js','inspect.test.js','overlap.test.js']
       .map(file=>path.resolve(__dirname,'../renderer',file));
-    const child=spawn(process.execPath,['--test',...tests],{
+    // The cancellation fixture observes Chromium processes in this PID
+    // namespace, so other Chromium tests must not launch alongside it.
+    const child=spawn(process.execPath,['--test','--test-concurrency=1',...tests],{
       cwd:path.resolve(__dirname,'..'),
       env:{...process.env,SYNDA_RENDER_TEST_URL:'http://127.0.0.1:'+address.port,
         SYNDAMORPH_RENDERER_TOKEN:token,

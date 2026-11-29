@@ -244,7 +244,9 @@ export function createServer({
           let data;
           try{data=await readJson(req,16384);}
           catch(e){return send(res,e.message==='too_large'?413:e.message==='json_required'?415:400,{error:e.message});}
-          try {const job=store.create(data);return send(res,202,{id:job.id,status:job.status,phase:job.phase});}
+          // Consumer inference must enter the scoped, quota-reserved capability routes.
+          if (!operator && data?.mode==='ai') return send(res,403,{error:'capability_forbidden'});
+          try {const job=store.create(data,operator?null:consumer.id);return send(res,202,{id:job.id,status:job.status,phase:job.phase});}
           catch(e){
             const allowed=['invalid_job','invalid_source_html','unsupported_html','empty_block','ai_busy','paid_ai_disabled','provider_not_configured','job_budget_exceeded','config_unavailable'];
             const error=allowed.includes(e.message)?e.message:'invalid_job';
@@ -252,7 +254,7 @@ export function createServer({
           }
         }
         const match=url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})$/);
-        if (match && req.method==='GET') {const job=store.get(match[1]);return send(res,job?200:404,job||{error:'not_found'});}
+        if (match && req.method==='GET') {const job=store.get(match[1],operator?null:consumer.id);return send(res,job?200:404,job||{error:'not_found'});}
         return send(res,404,{error:'not_found'});
       }
       if(req.method!=='GET'&&req.method!=='HEAD') return send(res,405,{error:'method_not_allowed'});

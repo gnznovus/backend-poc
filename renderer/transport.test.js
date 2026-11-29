@@ -237,19 +237,16 @@ test('worker can return verified-width subsets for client recovery', async t => 
     assert.deepEqual((await response.json()).evidence.map(sample=>sample.width),[768,1440]);
 });
 
-test('the renderer credential is not inherited by the browser worker', async t => {
-    const previous = process.env.SYNDAMORPH_RENDERER_TOKEN;
-    process.env.SYNDAMORPH_RENDERER_TOKEN = token;
-    t.after(() => {
-        if (previous === undefined) delete process.env.SYNDAMORPH_RENDERER_TOKEN;
-        else process.env.SYNDAMORPH_RENDERER_TOKEN = previous;
-    });
+test('credentials and Node preloads stay outside the browser worker', async t => {
+    const privateKeys = ['SYNDAMORPH_RENDERER_TOKEN','SYNDAMORPH_POC_API_KEY','SYNDAMORPH_POC_CONSUMER_KEYS_JSON','ANTHROPIC_API_KEY','NODE_OPTIONS'];
+    const env = {...process.env, ...Object.fromEntries(privateKeys.map(key=>[key, 'private-test-fixture']))};
     const url = await serve(t, (html, widths, signal) => runBrowserWorker(html, widths, signal, {
-        workerArgs:['-e', 'console.log(JSON.stringify({evidence:[{width:375,hasToken:"SYNDAMORPH_RENDERER_TOKEN" in process.env}]}))'],
+        env,
+        workerArgs:['-e', 'const keys=JSON.parse(process.argv[1]); console.log(JSON.stringify({evidence:[{width:375,leaked:keys.some(key=>key in process.env)}]}))',JSON.stringify(privateKeys)],
     }));
     const result = await inspect(url, [375]);
     assert.equal(result.status, 200);
-    assert.deepEqual((await result.json()).evidence, [{width:375,hasToken:false}]);
+    assert.deepEqual((await result.json()).evidence, [{width:375,leaked:false}]);
 });
 
 test('aborting a real Chromium inspection releases its browser processes', {skip:process.platform!=='linux'}, async () => {

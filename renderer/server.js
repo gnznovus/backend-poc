@@ -6,6 +6,7 @@ const { createHash, timingSafeEqual } = require('node:crypto');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { compareScreenshots, cropScreenshots } = require('./compare');
+const { browserProcessEnvironment } = require('./worker-env');
 const { validHeaderFrames } = require('./check-header');
 const { validOfferFrame } = require('./check-offer');
 const { validFirstFold } = require('./check-first-fold');
@@ -17,7 +18,7 @@ const { PROTOCOL, DEFAULT_VIEWPORTS, MAX_RESPONSE, MAX_COMPARE_REQUEST,
 const MAX_HTML = 2 * 1024 * 1024;
 const MAX_JSON_REQUEST = MAX_HTML + 1024;
 const INSPECT_TIMEOUT = 60000;
-const build = ['server.js', 'render-worker.js', 'compare.js', 'check-header.js', 'check-offer.js', 'check-first-fold.js', 'check-footer.js', 'check-newsletter.js', 'inspection-contract.js', 'package.json']
+const build = ['server.js', 'render-worker.js', 'worker-env.js', 'compare.js', 'check-header.js', 'check-offer.js', 'check-first-fold.js', 'check-footer.js', 'check-newsletter.js', 'inspection-contract.js', 'package.json']
     .reduce((hash, file) => hash.update(readFileSync(join(__dirname, file))).update('\0'), createHash('sha256')).digest('hex');
 const diagnostic = { service: 'syndamorph-renderer', inspectionProtocol: PROTOCOL, build,
     maxResponseBytes: MAX_RESPONSE, maxScreenshotBytes: MAX_SCREENSHOT };
@@ -29,8 +30,7 @@ const workerErrors = {
 function runBrowserWorker(html, viewports, signal, options = {}) {
     const inspect = viewports !== null;
     return new Promise((resolve, reject) => {
-        const env = { ...process.env };
-        delete env.SYNDAMORPH_RENDERER_TOKEN;
+        const env = browserProcessEnvironment(options.env ?? process.env);
         const child = spawn(process.execPath, options.workerArgs ?? [join(__dirname, 'render-worker.js')], {
             detached: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env,
         });

@@ -1,0 +1,39 @@
+name: syndamorph-migration-audit
+
+services:
+  backend:
+    build: .
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      SYNDAMORPH_POC_API_KEY: ${SYNDAMORPH_POC_API_KEY:?Generate local audit credentials before starting}
+      SYNDAMORPH_POC_CONSUMER_KEYS_JSON: ${SYNDAMORPH_POC_CONSUMER_KEYS_JSON:?Generate local audit credentials before starting}
+    networks: [audit]
+    shm_size: 512m
+    mem_limit: 2g
+    pids_limit: 256
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,mode=1777
+    volumes:
+      - audit-data:/app/.poc-private
+      - type: bind
+        source: ./local-fixtures
+        target: /fixtures
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3105/api/health',{signal:AbortSignal.timeout(2500)}).then(r=>{if(!r.ok)process.exitCode=1;return r.body.cancel()}).catch(()=>{process.exitCode=1})"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+
+networks:
+  audit:
+    internal: true
+
+volumes:
+  audit-data:

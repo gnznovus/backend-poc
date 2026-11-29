@@ -1,0 +1,11 @@
+.git
+.github
+.env*
+**/.env*
+**/node_modules
+**/package-lock.json.tmp
+dist
+.local-browser-libs
+.poc-private
+local-fixtures
+npm-debug.log*

@@ -1,8 +1,6 @@
 import crypto from 'node:crypto';
 import {createRequire} from 'node:module';
-import fs from 'node:fs';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {browserWorkerEnvironment} from './browser-runtime.js';
 
 const require=createRequire(import.meta.url);
 const PATHS=new Set([
@@ -20,7 +18,7 @@ const MAX_OUTPUT=4*1024*1024;
 const READ_TIMEOUT=90000;
 let renderer=null;
 let starting=null;
-const STARTUP_PHASES=new Set(['library_paths','module_load','token_derivation','server_create','listener_bind','listener_address']);
+const STARTUP_PHASES=new Set(['module_load','token_derivation','server_create','listener_bind','listener_address']);
 
 class RendererStartupError extends Error {
   constructor(phase,cause) {
@@ -52,14 +50,6 @@ function rendererUpstreamReason(error) {
     return 'renderer_loopback_denied';
   return 'renderer_upstream_failed';
 }
-const privateNativeLibraries=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../.local-browser-libs');
-function configurePrivateRendererLibraries(){
-  if(!fs.existsSync(privateNativeLibraries))return;
-  const paths=(process.env.LD_LIBRARY_PATH||'').split(':').filter(Boolean);
-  if(!paths.includes(privateNativeLibraries))
-    process.env.LD_LIBRARY_PATH=[privateNativeLibraries,...paths].join(':');
-}
-
 async function startRenderer(secret) {
   if(renderer)return renderer;
   if(starting)return starting;
@@ -69,16 +59,16 @@ async function startRenderer(secret) {
     // Categorize internal startup phases, not exception messages/paths.
     // Hosting wrappers (Passenger) may behave differently from npm-script
     // processes even though both run the same sources.
-    let phase='library_paths';
+    let phase='module_load';
     let server;
     try {
-      configurePrivateRendererLibraries();
-      phase='module_load';
-      const {createRendererServer}=require('../renderer/server.js');
+      const {createRendererServer,runBrowserWorker}=require('../renderer/server.js');
       phase='token_derivation';
       const token=crypto.createHmac('sha256',secret).update('syndamorph-renderer-internal-v2').digest('hex');
       phase='server_create';
-      server=createRendererServer(undefined,token);
+      server=createRendererServer((html,widths,signal,options)=>runBrowserWorker(html,widths,signal,{
+        ...options,env:browserWorkerEnvironment({pinnedRenderer:true})
+      }),token);
       phase='listener_bind';
       await new Promise((resolve,reject)=>{
         server.once('error',reject);

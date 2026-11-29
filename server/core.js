@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 export const phases = ['Source intake', 'Designer', 'Developer', 'Validator'];
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const strip = value => String(value).replace(/\s+/g, ' ').trim();
+const jobOwner = Symbol('jobOwner');
 
 export function validateInput(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('invalid_job');
@@ -42,7 +43,7 @@ export function compile(input) {
 
 export class JobStore {
   constructor({stepDelayMs = 400, realAiRunner = runRealAiJob} = {}) {this.jobs = new Map(); this.stepDelayMs = stepDelayMs; this.realAiRunner=realAiRunner;}
-  create(input) {
+  create(input, owner = null) {
     const validated = validateInput(input);
     // Validate and compile HTML before creating the job, so unsupported source fails immediately.
     const realResult = validated.mode === 'html' ? compileHtml(validated) : null;
@@ -50,7 +51,7 @@ export class JobStore {
     const config=validated.mode==='ai' && this.realAiRunner===runRealAiJob ? getProviderConfig() : null;
     if(config)authorizeJobBudget(config);
     const id = crypto.randomUUID();
-    const job = {id, title: validated.title, status: 'running', phase: 'Queued', history: [], result: null, createdAt: new Date().toISOString()};
+    const job = {id, title: validated.title, status: 'running', phase: 'Queued', history: [], result: null, createdAt: new Date().toISOString(), [jobOwner]: owner};
     this.jobs.set(id, job);
     if (validated.mode === 'ai') {
       // No parallel paid model pipelines in this disposable POC.
@@ -83,5 +84,8 @@ export class JobStore {
     next(0);
     return job;
   }
-  get(id) {return this.jobs.get(id);}
+  get(id, owner = null) {
+    const job = this.jobs.get(id);
+    return owner === null || job?.[jobOwner] === owner ? job : undefined;
+  }
 }

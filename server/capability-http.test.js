@@ -17,9 +17,11 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'backend-http-poc-'));
   const admin=crypto.randomBytes(32).toString('hex');
   const consumer=crypto.randomBytes(32).toString('hex');
+  const otherConsumer=crypto.randomBytes(32).toString('hex');
   process.env.SYNDAMORPH_POC_API_KEY=admin;
   process.env.SYNDAMORPH_POC_CONSUMER_KEYS_JSON=JSON.stringify([
-    {id:'wordpress_poc',key:consumer,scopes:['usage:read','catalog:read','jobs:legacy','ai:execute'],monthlyUsdLimit:0.001}
+    {id:'wordpress_poc',key:consumer,scopes:['usage:read','catalog:read','jobs:legacy','ai:execute'],monthlyUsdLimit:0.001},
+    {id:'wordpress_other',key:otherConsumer,scopes:['jobs:legacy']}
   ]);
   process.env.SYNDAMORPH_POC_USAGE_FILE=path.join(dir,'usage.jsonl');
   process.env.SYNDAMORPH_POC_REQUEST_CLAIMS_DIR=path.join(dir,'claims');
@@ -44,6 +46,19 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
     assert.equal((await health.json()).ok,true);
     assert.equal((await request('/api/capabilities/ai/usage',{'X-API-Key':admin})).status,403);
     assert.equal((await request('/api/provider/config',{'X-Consumer-Key':consumer})).status,401);
+    const createLegacy=(mode)=>fetch('http://127.0.0.1:'+address.port+'/api/jobs',{
+      method:'POST',headers:{'X-Consumer-Key':consumer,'Content-Type':'application/json'},
+      body:JSON.stringify({mode,title:'Isolated job',brief:'Offline fixture',sourceHtml:'<h1>Fixture</h1>'})
+    });
+    assert.equal((await createLegacy('ai')).status,403);
+    const legacy=await createLegacy('mock');
+    assert.equal(legacy.status,202);
+    const legacyPath='/api/jobs/'+(await legacy.json()).id;
+    assert.equal((await request(legacyPath,{'X-Consumer-Key':otherConsumer})).status,404);
+    const ownedJob=await request(legacyPath,{'X-Consumer-Key':consumer});
+    assert.equal(ownedJob.status,200);
+    assert.equal(Object.hasOwn(await ownedJob.json(),'owner'),false);
+    assert.equal((await request(legacyPath,{'X-API-Key':admin})).status,200);
     const usage=await request('/api/capabilities/ai/usage',{'X-Consumer-Key':consumer});
     assert.equal(usage.status,200);
     const body=await usage.json();

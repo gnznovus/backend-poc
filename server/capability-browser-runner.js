@@ -1,18 +1,14 @@
 import {spawn} from 'node:child_process';
-import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {resolveBrowserCache} from './browser-probe-runner.js';
+import {browserWorkerEnvironment} from './browser-runtime.js';
 import {validateBrowserRequest} from './capability-browser.js';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const entry=path.join(root,'server','capability-browser-child.js');
-const lib=path.join(root,'.local-browser-libs');
 export function runBrowserCapability(input,{spawnProcess=spawn,timeoutMs=30000}={}) {
   const payload=JSON.stringify(validateBrowserRequest(input));
-  const cache=resolveBrowserCache();
-  if(!cache)return Promise.resolve({ok:false,error:'browser_not_installed'});
-  if(!existsSync(lib))return Promise.resolve({ok:false,error:'private_libraries_missing'});
+  const workerEnv=browserWorkerEnvironment();
   return new Promise(resolve=>{
     let done=false,child,bytes=0,output='';
     let timer;
@@ -24,10 +20,7 @@ export function runBrowserCapability(input,{spawnProcess=spawn,timeoutMs=30000}=
     try {
       child=spawnProcess(process.execPath,[entry],{
         cwd:root,detached:process.platform!=='win32',stdio:['pipe','pipe','ignore'],
-        env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>
-          !['SYNDAMORPH_POC_API_KEY','NODE_OPTIONS','NODE_EXTRA_CA_CERTS'].includes(k))),
-          LD_LIBRARY_PATH:[lib,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':'),
-          PLAYWRIGHT_BROWSERS_PATH:cache}
+        env:workerEnv
       });
       timer=setTimeout(()=>{kill();finish({ok:false,error:'browser_timeout'});},timeoutMs);
       timer.unref?.();
