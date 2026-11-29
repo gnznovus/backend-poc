@@ -60,3 +60,29 @@ test('private renderer cannot be used for arbitrary outbound URLs',async()=>{
   });
   assert.equal(res.status,404);assert.equal(called,false);
 });
+
+test('startup failures expose bounded category only and never disclose host paths',async()=>{
+  const req=Readable.from([]);req.method='GET';req.headers={};
+  const res={headersSent:false,writableEnded:false,writeHead(status,headers){this.status=status;this.headersSent=true;},
+    end(body){this.body=body;this.writableEnded=true;}};
+  await serveRendererCapability(req,res,'/healthz',{
+    secret:'fixture',
+    getRenderer:async()=>{const error=Error('/private/plesk/node_modules/playwright');error.code='MODULE_NOT_FOUND';throw error;}
+  });
+  assert.equal(res.status,503);
+  assert.deepEqual(JSON.parse(res.body),{error:'renderer_dependency_missing'});
+  assert.equal(String(res.body).includes('/private/'),false);
+});
+test('loopback errors are classified without returning connection details',async()=>{
+  const req=Readable.from([]);req.method='GET';req.headers={};
+  const res={headersSent:false,writableEnded:false,writeHead(status,headers){this.status=status;this.headersSent=true;},
+    end(body){this.body=body;this.writableEnded=true;}};
+  await serveRendererCapability(req,res,'/healthz',{
+    secret:'fixture',getRenderer:async()=>({origin:'http://127.0.0.1:12345',token:'fixture'}),
+    fetchImpl:async()=>{throw Object.assign(new Error('internal private port'),{
+      cause:Object.assign(Error('connection refused'),{code:'ECONNREFUSED'})
+    });}
+  });
+  assert.equal(res.status,503);
+  assert.deepEqual(JSON.parse(res.body),{error:'renderer_loopback_refused'});
+});
