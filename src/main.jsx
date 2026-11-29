@@ -21,9 +21,9 @@ function App(){
    if(action==='models'){const r=await request('/api/provider/models');setModels(r.models);setMessage(r.models.length+' provider models found.');}
    if(action==='save'){
     const body={model:provider.model,enabled:provider.enabled,
-     maxJobBudgetUsd:Number(provider.maxJobBudgetUsd),
-     inputPricePerMillion:Number(provider.inputPricePerMillion),
-     outputPricePerMillion:Number(provider.outputPricePerMillion)};
+     maxJobBudgetUsd:Number(provider.maxJobBudgetUsd)};
+    if(provider.inputPricePerMillion!=='')body.inputPricePerMillion=Number(provider.inputPricePerMillion);
+    if(provider.outputPricePerMillion!=='')body.outputPricePerMillion=Number(provider.outputPricePerMillion);
     if(providerKey)body.apiKey=providerKey;
     setProvider(await request('/api/provider/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
     setProviderKey('');setMessage('Configuration saved on the backend.');
@@ -62,7 +62,7 @@ function App(){
     <button disabled={!key||working} onClick={start}>{mode==='ai'?'Run real AI team':mode==='html'?'Convert HTML':'Run simulated team'}</button>{error&&<p className="error">{error}</p>}
    </section>
    <section><div className="section-head"><h2>Job inspector</h2><button className="secondary" disabled={!job} onClick={refresh}>Refresh</button></div>
-    {!job?<p className="muted">Start a job to see progress.</p>:<><div className="status"><span>{job.status}</span><strong>{job.phase}</strong></div><code>{job.id}</code>{job.error&&<p className="error">Job failed: {job.error}</p>}<ol>{job.history?.map((x,i)=><li key={i}>{x.phase}</li>)}</ol>{job.usage&&<p>Provider usage events: {job.usage.length}</p>}{job.result&&<><p className="muted">{job.result.blockCount} Gutenberg blocks · {job.result.engine}</p><pre>{job.result.blockMarkup}</pre>{job.result.estimatedCostUsd!==undefined&&<p>Estimated model cost: ${job.result.estimatedCostUsd.toFixed(6)}</p>}</>}</>}
+    {!job?<p className="muted">Start a job to see progress.</p>:<><div className="status"><span>{job.status}</span><strong>{job.phase}</strong></div><code>{job.id}</code>{job.error&&<p className="error">Job failed: {job.error}</p>}<ol>{job.history?.map((x,i)=><li key={i}>{x.phase}</li>)}</ol>{job.usage&&<p>Provider usage events: {job.usage.length}</p>}{job.result&&<><p className="muted">{job.result.blockCount} Gutenberg blocks · {job.result.engine}</p><pre>{job.result.blockMarkup}</pre>{job.result.estimatedCostUsd!==undefined&&<p>Estimated model cost: USD {job.result.estimatedCostUsd.toFixed(6)}</p>}</>}</>}
    </section>
    <section><h2>Chromium capability probe</h2><p>Test mobile and desktop browser rendering, geometry and screenshots.</p><button disabled={!key||probing} onClick={runProbe}>{probing?'Testing Chromium…':'Run Chromium probe'}</button>{probe&&<pre>{JSON.stringify(probe,null,2)}</pre>}</section>
   </div><footer>Ephemeral jobs · experimental service · not production ready</footer>
