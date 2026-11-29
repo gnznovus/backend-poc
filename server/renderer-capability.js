@@ -18,6 +18,24 @@ const READ_TIMEOUT=90000;
 let renderer=null;
 let starting=null;
 
+function rendererStartupReason(error) {
+  if (error?.code === 'MODULE_NOT_FOUND' || error?.code === 'ERR_MODULE_NOT_FOUND')
+    return 'renderer_dependency_missing';
+  if (error?.code === 'EACCES' || error?.code === 'EPERM')
+    return 'renderer_bind_denied';
+  if (error?.code === 'EADDRNOTAVAIL' || error?.code === 'EAFNOSUPPORT')
+    return 'renderer_loopback_unavailable';
+  if (error?.code === 'EMFILE' || error?.code === 'ENFILE')
+    return 'renderer_resource_limit';
+  return 'renderer_startup_failed';
+}
+function rendererUpstreamReason(error) {
+  if (error?.name === 'TimeoutError') return 'renderer_upstream_timeout';
+  if (error?.cause?.code === 'ECONNREFUSED') return 'renderer_loopback_refused';
+  if (error?.cause?.code === 'EACCES' || error?.cause?.code === 'EPERM')
+    return 'renderer_loopback_denied';
+  return 'renderer_upstream_failed';
+}
 async function startRenderer(secret) {
   if(renderer)return renderer;
   if(starting)return starting;
@@ -75,7 +93,7 @@ export async function serveRendererCapability(req,res,route,{secret,fetchImpl=fe
   catch{return safeReply(res,413,{error:'renderer_payload_limit'});}
   let internal;
   try{internal=await getRenderer(secret);}
-  catch{return safeReply(res,503,{error:'renderer_unavailable'});}
+  catch(error){return safeReply(res,503,{error:rendererStartupReason(error)});}
   try {
     const upstream=await fetchImpl(internal.origin+route,{
       method:req.method,
@@ -99,7 +117,8 @@ export async function serveRendererCapability(req,res,route,{secret,fetchImpl=fe
     }
     res.writeHead(upstream.status,headers);res.end(body);
   }catch(error){
-    const code=error.message==='renderer_payload_limit'?'renderer_response_limit':'renderer_unavailable';
+    const code=error?.message==='renderer_payload_limit' ?
+      'renderer_response_limit' : rendererUpstreamReason(error);
     safeReply(res,code==='renderer_response_limit'?502:503,{error:code});
   }
 }
