@@ -44,3 +44,7 @@ docker compose down
 ```
 
 Docker supplies Ubuntu's Chromium libraries, a fixed Playwright cache, a dedicated user and an init process. Plesk supplies Passenger, a different home/cache, hosting limits and a reverse HTTPS proxy. The fixture models Passenger's `listen` hook. Validate the actual Passenger host, HTTPS transport, and live Chromium only after separate deployment approval. No Docker command here targets Plesk or sends paid provider traffic.
+
+## Reference capture worker
+
+The optional `source:capture` consumer scope allows the four routes under `/api/capabilities/capture/`: `GET /healthz`, `POST /capture`, `POST /production-source` and `POST /production-touch`. Set `SYNDAMORPH_POC_CAPTURE_ORIGIN` to `http://capture:3100` on a trusted private Docker network or `http://127.0.0.1:3100` for a same-host worker. Set `SYNDAMORPH_POC_CAPTURE_TOKEN` to the worker's server-only token and `SYNDAMORPH_POC_CAPTURE_CONSUMER` to the consumer ID that owns that worker and its archive volume. The owner must also have the capture scope. Keep the worker's host allowlist in place and keep the worker port private.

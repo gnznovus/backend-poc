@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
+import {captureCapabilityPath} from './capture-capability.js';
 
-const SCOPES=new Set(['ai:execute','browser:inspect','catalog:read','usage:read','jobs:legacy']);
+const SCOPES=new Set(['ai:execute','browser:inspect','source:capture','catalog:read','usage:read','jobs:legacy']);
 const validId=id=>typeof id==='string'&&/^[a-z][a-z0-9_-]{2,63}$/.test(id);
 function safeEqual(left,right) {
   if(typeof left!=='string'||typeof right!=='string')return false;
@@ -32,6 +33,8 @@ export function requiredConsumerScope(path,method) {
   if(path==='/api/capabilities/ai/settings'&&method==='GET')return 'catalog:read';
   if(path==='/api/capabilities/ai/usage'&&method==='GET')return 'usage:read';
   if(path==='/api/capabilities/browser/inspect'&&method==='POST')return 'browser:inspect';
+  if(path.startsWith('/api/capabilities/capture/')&&
+     captureCapabilityPath(path.slice('/api/capabilities/capture'.length),method))return 'source:capture';
   if(path.startsWith('/api/capabilities/renderer/')){
     const route=path.slice('/api/capabilities/renderer'.length);
     const rendererRoutes=new Set(['/healthz','/render','/inspect','/compare','/crop',

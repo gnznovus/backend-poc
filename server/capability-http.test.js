@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {captureCapability} from './capture-capability.js';
 
 test('HTTP routes enforce operator vs consumer scope and private usage',async()=>{
   const previous={
@@ -12,7 +13,10 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
     usage:process.env.SYNDAMORPH_POC_USAGE_FILE,
     claims:process.env.SYNDAMORPH_POC_REQUEST_CLAIMS_DIR,
     quota:process.env.SYNDAMORPH_POC_QUOTA_DIR,
-    config:process.env.SYNDAMORPH_POC_CONFIG_FILE
+    config:process.env.SYNDAMORPH_POC_CONFIG_FILE,
+    captureOrigin:process.env.SYNDAMORPH_POC_CAPTURE_ORIGIN,
+    captureToken:process.env.SYNDAMORPH_POC_CAPTURE_TOKEN,
+    captureConsumer:process.env.SYNDAMORPH_POC_CAPTURE_CONSUMER
   };
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'backend-http-poc-'));
   const admin=crypto.randomBytes(32).toString('hex');
@@ -20,17 +24,26 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
   const otherConsumer=crypto.randomBytes(32).toString('hex');
   process.env.SYNDAMORPH_POC_API_KEY=admin;
   process.env.SYNDAMORPH_POC_CONSUMER_KEYS_JSON=JSON.stringify([
-    {id:'wordpress_poc',key:consumer,scopes:['usage:read','catalog:read','jobs:legacy','ai:execute'],monthlyUsdLimit:0.001},
-    {id:'wordpress_other',key:otherConsumer,scopes:['jobs:legacy']}
+    {id:'wordpress_poc',key:consumer,scopes:['usage:read','catalog:read','jobs:legacy','ai:execute','source:capture'],monthlyUsdLimit:0.001},
+    {id:'wordpress_other',key:otherConsumer,scopes:['jobs:legacy','source:capture']}
   ]);
   process.env.SYNDAMORPH_POC_USAGE_FILE=path.join(dir,'usage.jsonl');
   process.env.SYNDAMORPH_POC_REQUEST_CLAIMS_DIR=path.join(dir,'claims');
   process.env.SYNDAMORPH_POC_QUOTA_DIR=path.join(dir,'quota');
   process.env.SYNDAMORPH_POC_CONFIG_FILE=path.join(dir,'provider.enc.json');
+  process.env.SYNDAMORPH_POC_CAPTURE_ORIGIN='http://capture:3100';
+  process.env.SYNDAMORPH_POC_CAPTURE_TOKEN=crypto.randomBytes(32).toString('hex');
+  process.env.SYNDAMORPH_POC_CAPTURE_CONSUMER='wordpress_poc';
   let server;
   try {
     const {createServer}=await import('./index.js');
-    server=createServer({stream:async function*(){
+    const captureCalls=[];
+    const captureReply='{"archiveId":"fixture", "status":"observed"}';
+    server=createServer({captureProxy:(route,method,input,config)=>captureCapability(route,method,input,config,
+      async (url,args)=>{
+        captureCalls.push({url,args});
+        return new Response(captureReply,{headers:{'content-type':'application/json'}});
+      }),stream:async function*(){
       yield {type:'delta',text:'ok'};
       yield {type:'final',result:{
         text:'ok',model:'claude-haiku-5-5',stopReason:'end_turn',
@@ -46,6 +59,23 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
     assert.equal((await health.json()).ok,true);
     assert.equal((await request('/api/capabilities/ai/usage',{'X-API-Key':admin})).status,403);
     assert.equal((await request('/api/provider/config',{'X-Consumer-Key':consumer})).status,401);
+    const touch='/api/capabilities/capture/production-touch';
+    const archive={archiveId:'a'.repeat(64),width:375,actions:[]};
+    const replay=(key,route=touch)=>fetch('http://127.0.0.1:'+address.port+route,{
+      method:'POST',headers:{'Content-Type':'application/json',...(key?{'X-Consumer-Key':key}:{})},body:JSON.stringify(archive)
+    });
+    assert.equal((await replay()).status,403);
+    assert.equal((await replay(otherConsumer)).status,403);
+    assert.equal((await replay(consumer,'/api/capabilities/capture/purr/communication-poc')).status,403);
+    assert.equal(captureCalls.length,0);
+    const sourceProof=await replay(consumer);
+    assert.equal(sourceProof.status,200);
+    assert.equal(await sourceProof.text(),captureReply);
+    assert.equal(captureCalls[0].url,'http://capture:3100/production-touch');
+    assert.deepEqual(JSON.parse(captureCalls[0].args.body),archive);
+    assert.equal(captureCalls[0].args.headers['x-syndamorph-token'],process.env.SYNDAMORPH_POC_CAPTURE_TOKEN);
+    assert.equal(captureCalls[0].args.redirect,'error');
+    assert.equal(Object.hasOwn(captureCalls[0].args.headers,'x-consumer-key'),false);
     const createLegacy=(mode)=>fetch('http://127.0.0.1:'+address.port+'/api/jobs',{
       method:'POST',headers:{'X-Consumer-Key':consumer,'Content-Type':'application/json'},
       body:JSON.stringify({mode,title:'Isolated job',brief:'Offline fixture',sourceHtml:'<h1>Fixture</h1>'})
@@ -118,6 +148,9 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
     restore('SYNDAMORPH_POC_REQUEST_CLAIMS_DIR',previous.claims);
     restore('SYNDAMORPH_POC_QUOTA_DIR',previous.quota);
     restore('SYNDAMORPH_POC_CONFIG_FILE',previous.config);
+    restore('SYNDAMORPH_POC_CAPTURE_ORIGIN',previous.captureOrigin);
+    restore('SYNDAMORPH_POC_CAPTURE_TOKEN',previous.captureToken);
+    restore('SYNDAMORPH_POC_CAPTURE_CONSUMER',previous.captureConsumer);
     fs.rmSync(dir,{recursive:true,force:true});
   }
 });

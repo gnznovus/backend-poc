@@ -15,6 +15,7 @@ import {runBrowserCapability} from './capability-browser-runner.js';
 import {getProviderSummary, saveProviderSettings, discoverProviderModels, getConsumerCatalog} from './provider-settings.js';
 import {runIsolatedBrowserProbe} from './browser-probe-runner.js';
 import {serveRendererCapability,rendererCapabilityPath} from './renderer-capability.js';
+import {captureCapability,captureConfiguration} from './capture-capability.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -24,6 +25,7 @@ const secret = process.env.SYNDAMORPH_POC_API_KEY || '';
 if (secret.length < 24) {console.error('Set SYNDAMORPH_POC_API_KEY (minimum 24 characters).');process.exit(1);}
 const store = new JobStore();
 const consumers = parseConsumerCredentials(process.env.SYNDAMORPH_POC_CONSUMER_KEYS_JSON,secret);
+const capture = captureConfiguration();
 let probeRunning = false;
 let inferenceRunning = false;
 let generationRunning = false;
@@ -51,7 +53,8 @@ export function createServer({
   generate=executeGeneration,
   stream=streamGeneration,
   infer=executeInference,
-  rendererProxy=serveRendererCapability
+  rendererProxy=serveRendererCapability,
+  captureProxy=captureCapability
 }={}) {
   return http.createServer(async (req,res) => {
     try {
@@ -218,6 +221,22 @@ export function createServer({
           if(!rendererCapabilityPath(rendererRoute,req.method))
             return send(res,404,{error:'renderer_route_forbidden'});
           return await rendererProxy(req,res,rendererRoute,{secret});
+        }
+        if (url.pathname.startsWith('/api/capabilities/capture/')) {
+          if (!capture) return send(res,503,{error:'capture_not_configured'});
+          // One configured owner per worker/archive volume. Other tool consumers
+          // cannot replay an archive even if they learn its content hash.
+          if (consumer.id !== capture.owner) return send(res,403,{error:'capability_forbidden'});
+          let input;
+          if (req.method === 'POST') {
+            try { input=await readJson(req,8192); }
+            catch(e){return send(res,e.message==='too_large'?413:e.message==='json_required'?415:400,{error:e.message});}
+          }
+          const result=await captureProxy(url.pathname.slice('/api/capabilities/capture'.length),req.method,input,capture);
+          if (!result.body) return send(res,result.status,result.data);
+          res.writeHead(result.status,{'Content-Type':'application/json; charset=utf-8',
+            'Content-Length':result.body.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+          return res.end(result.body);
         }
         if (url.pathname==='/api/capabilities/browser/inspect' && req.method==='POST') {
           if (capabilityBrowserRunning) return send(res,429,{error:'browser_busy'});
