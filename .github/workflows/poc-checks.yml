@@ -27,5 +27,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install pinned original renderer dependencies
         run: npm install --prefix renderer --no-audit --no-fund
+      - name: Confirm Plesk renderer diagnostic script
+        run: npm run renderer:diagnose
       - name: Run self-hosted original renderer Protocol v2 and real Chromium regressions
         run: npm run renderer:test
