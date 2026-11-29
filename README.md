@@ -41,3 +41,9 @@ For *remote* WordPress use a valid HTTPS domain, not localhost; remote `127.0.0.
 - No database, queue durability, multi-tenancy, GitHub deployment, or leasing.
 - Not intended to replace the SyndaMorph staging stack.
 - Mock generation is intentional: an AI provider would introduce a separate variable and obscure the architecture test.
+
+## Plesk / Passenger deployment
+
+This project is a **Node API serving React**, not a static-only React app. Deploy the full repository into the Plesk Application Root, run `npm install` and `npm run build`, and point the Application Startup File at **`app.js`**. The root `app.js` delegates to `server/index.js`; it exists because Passenger commonly defaults to `app.js` even when nested entries are configured. If Passenger reports `ERR_REQUIRE_ESM`, use **`_passenger.cjs`** as the startup file instead; it bridges CommonJS Passenger startup into the ESM app.
+
+Set `SYNDAMORPH_POC_API_KEY` to a random 24+ character value in Plesk environment configuration. Let Passenger supply `PORT`; the root entry listens on `process.env.PORT`, or 3105 locally. Ensure Plesk's Application Root contains `app.js`, `server/index.js`, `package.json`, and `dist/index.html`. Do not use **Auto-configure** for a static React-only deployment: the API must stay active. Test `/api/health` before opening the dashboard.
