@@ -1,3 +1,4 @@
+import {getProviderConfig, authorizeJobBudget, estimateUsageUsd} from './provider-settings.js';
 import {compileHtml} from './html-compiler.js';
 
 const ROLES = ['Source intake', 'Designer', 'Developer', 'Validator'];
@@ -23,12 +24,9 @@ function extractStrictHtml(value) {
   // No Markdown fences, executable content, attributes, or uncompiled freeform content.
   return value.trim();
 }
-export function providerConfig(env = process.env) {
-  if (env.SYNDAMORPH_POC_ENABLE_PAID_AI !== 'true') throw new Error('paid_ai_disabled');
-  const key = env.SYNDAMORPH_POC_ANTHROPIC_API_KEY || '';
-  const model = env.SYNDAMORPH_POC_ANTHROPIC_MODEL || '';
-  if (!key || !model) throw new Error('provider_not_configured');
-  return {key, model};
+// Kept as a public adapter boundary for existing tests and callers.
+export function providerConfig() {
+  return getProviderConfig();
 }
 export async function anthropicText({system, prompt, fetchImpl = fetch, env = process.env, signal}) {
   const {key, model} = providerConfig(env);
@@ -56,14 +54,17 @@ function rolePrompt(role) {
   if (role === 'Developer') return 'Implement an editable native Gutenberg-compatible text-only layout using exclusively plain <h1> to <h6> and <p> elements, without attributes or nesting. Return JSON with field html (string). Use the source as authority; the Designer reference is advisory. Never invent content.';
   return 'Review the Developer output against source. Return JSON with fields approved (boolean), observations (array of strings). Mark approved false if source content is missing, added, or changed.';
 }
-export async function runRealAiJob(input, {call = anthropicText, onPhase = () => {}, signal, timeoutMs=TIMEOUT_MS}={}) {
+export async function runRealAiJob(input, {call = anthropicText, onPhase = () => {}, onUsage = () => {}, config, signal, timeoutMs=TIMEOUT_MS}={}) {
   if (!input || input.mode !== 'ai' || typeof input.sourceHtml !== 'string' || input.sourceHtml.length > MAX_INPUT) throw new Error('invalid_source_html');
+  const selected=config || providerConfig();
+  const reservedEstimateUsd=authorizeJobBudget(selected);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs * MAX_CALLS);
   timer.unref?.();
   const combined = signal ? AbortSignal.any([signal,controller.signal]) : controller.signal;
   let calls=0;
   const usage=[];
+  let estimatedActualUsd=0;
   const artifacts={};
   try {
     for (const role of ROLES) {
@@ -80,8 +81,15 @@ export async function runRealAiJob(input, {call = anthropicText, onPhase = () =>
       const step=await call({
         system:policy+' '+rolePrompt(role),
         prompt,
+        config:selected,
         signal:AbortSignal.any([combined,perCall])
       });
+      // Preserve actual provider usage even if validation of its content fails.
+      const item={phase:role,...(step.usage || {})};
+      usage.push(item);
+      estimatedActualUsd+=estimateUsageUsd(selected,item);
+      onUsage(item);
+      if(estimatedActualUsd>selected.maxJobBudgetUsd+1e-10)throw Error('job_budget_exceeded');
       const parsed=parseJson(step.text);
       if (role === 'Source intake') {
         if(typeof parsed.summary !== 'string' || !Array.isArray(parsed.constraints)) throw new Error('intake_invalid');
@@ -92,11 +100,11 @@ export async function runRealAiJob(input, {call = anthropicText, onPhase = () =>
         throw new Error('validator_invalid');
       }
       artifacts[role]=parsed;
-      usage.push({phase:role,...(step.usage || {})});
+
     }
     if (!artifacts.Validator.approved) throw new Error('validator_rejected');
     const result=compileHtml({title:input.title,sourceHtml:artifacts.Developer.html});
-    return {...result,engine:'anthropic-ai-poc-v1',model:providerConfig().model,usage,
+    return {...result,engine:'anthropic-ai-poc-v1',model:selected.model,usage,estimatedCostUsd:estimatedActualUsd,reservedEstimateUsd,
       review:artifacts.Validator.observations,aiCallCount:calls,
       validation:'model-review-and-strict-html-compiler-only'};
   } catch (error) {
@@ -104,7 +112,7 @@ export async function runRealAiJob(input, {call = anthropicText, onPhase = () =>
     const code=String(error?.message || '');
     const permitted=['invalid_source_html','paid_ai_disabled','provider_not_configured','provider_rate_limited','provider_request_failed','provider_response_invalid',
       'provider_json_invalid','provider_html_invalid','provider_empty_output','provider_output_truncated',
-      'intake_invalid','validator_invalid','validator_rejected','call_limit','unsupported_html','empty_block'];
+      'intake_invalid','validator_invalid','validator_rejected','call_limit','unsupported_html','empty_block','job_budget_exceeded','config_unavailable'];
     throw new Error(permitted.includes(code)?code:(combined.aborted?'ai_timeout':'ai_pipeline_failed'));
   } finally {clearTimeout(timer);}
 }
