@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
 import {createRequire} from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 
 const require=createRequire(import.meta.url);
 const PATHS=new Set([
@@ -36,10 +39,19 @@ function rendererUpstreamReason(error) {
     return 'renderer_loopback_denied';
   return 'renderer_upstream_failed';
 }
+const privateNativeLibraries=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../.local-browser-libs');
+function configurePrivateRendererLibraries(){
+  if(!fs.existsSync(privateNativeLibraries))return;
+  const paths=(process.env.LD_LIBRARY_PATH||'').split(':').filter(Boolean);
+  if(!paths.includes(privateNativeLibraries))
+    process.env.LD_LIBRARY_PATH=[privateNativeLibraries,...paths].join(':');
+}
+
 async function startRenderer(secret) {
   if(renderer)return renderer;
   if(starting)return starting;
   starting=(async()=>{
+    configurePrivateRendererLibraries();
     // The original renderer remains a distinct authenticated, worker-isolated
     // service, but its listener is restricted to an ephemeral loopback port.
     const {createRendererServer}=require('../renderer/server.js');
