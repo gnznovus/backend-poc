@@ -41,7 +41,7 @@ async function install(kind){
     const info=exec('apt-cache',['policy',candidate]);
     if(info.status===0 && /^\s*Candidate:\s*(?!\(none\))\S+/m.test(info.stdout)){pkg=candidate;break;}
   }
-  if(!pkg)return failed('No available package for ${kind} in configured apt lists. No files changed.');
+  if(!pkg)return failed('No available package for '+kind+' in configured apt lists. No files changed.');
   await mkdir(local,{recursive:true});
   const tmp=await mkdtemp(path.join(os.tmpdir(),'syndamorph-atk-'));
   try {
