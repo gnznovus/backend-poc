@@ -148,8 +148,34 @@ export async function discoverProviderModels({fetchImpl=fetch}={}){
   if(!Array.isArray(data?.data))throw Error('provider_response_invalid');
   return data.data.slice(0,100).filter(item=>modelId(item?.id)).map(item=>({
     id:item.id,label:typeof item.display_name==='string'?item.display_name.slice(0,160):item.id,
-    pricing:modelPricing(item.id)
+    pricing:modelPricing(item.id),
+    maxOutputTokens:Number.isSafeInteger(item.max_tokens)&&item.max_tokens>0?item.max_tokens:null
   }));
+}
+
+/**
+ * Consumer-safe provider capability snapshot. Provider credentials never leave the backend.
+ * The model list is live provider metadata; pricing is a separately maintained reference.
+ */
+export async function getConsumerCatalog({discover=discoverProviderModels}={}) {
+  const config=getProviderSummary();
+  const models=await discover();
+  return {
+    provider:config.provider,
+    selectedModel:config.model,
+    enabled:config.enabled,
+    configured:config.configured,
+    maxJobBudgetUsd:config.maxJobBudgetUsd,
+    models:models.map(model=>({
+      id:model.id,
+      name:model.label||model.id,
+      pricing:model.pricing,
+      maxOutputTokens:model.maxOutputTokens??null
+    })),
+    checkedAt:new Date().toISOString(),
+    pagination:'first_page_only',
+    pricingSource:'server_reference'
+  };
 }
 
 // Conservative admission ceiling; cap output tokens at the model API boundary.
