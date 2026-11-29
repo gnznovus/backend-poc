@@ -19,7 +19,8 @@
     "renderer:prepare": "npm install --prefix renderer --no-audit --no-fund && cd renderer && npx playwright install chromium",
     "renderer:test": "node scripts/renderer-test.cjs",
     "renderer:diagnose": "node scripts/renderer-diagnose.cjs",
-    "renderer:deps": "node scripts/browser-batch-deps.js --renderer"
+    "renderer:deps": "node scripts/browser-batch-deps.js --renderer",
+    "renderer:gateway:diagnose": "node scripts/renderer-gateway-diagnose.js"
   },
   "dependencies": {
     "react": "^19.1.0",
