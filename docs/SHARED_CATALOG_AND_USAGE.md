@@ -37,3 +37,17 @@ All tests run with injected offline providers, simulated stream events, and temp
 `POST /api/capabilities/browser/inspect` now accepts optional `includeScreenshots:true`. At most two viewports can request images. Each screenshot is limited to one million PNG bytes, and the child transport has a 3.2 MB maximum output. The response attaches `screenshot:{media_type:"image/png",data:"<base64>"}` alongside screenshot byte count, SHA-256, and generic DOM geometry.
 
 Screenshots are delivered only to the authenticated consumer, never recorded in the usage journal. Executable HTML remains blocked, JavaScript is disabled, all network requests are aborted, and the browser runs in a separate process. This is an experimental isolation boundary, **not** a hardened sandbox for arbitrary hostile websites.
+
+## Consumer authentication boundary
+
+The experimental backend now separates **operator** and **consumer** credentials.
+
+- Operator key: `SYNDAMORPH_POC_API_KEY` presented as `X-API-Key`, reserved for backend configuration and the old operator dashboard.
+- Consumer keys: distinct secrets in `SYNDAMORPH_POC_CONSUMER_KEYS_JSON` presented as `X-Consumer-Key`. Explicit scopes are `ai:execute`, `browser:inspect`, `catalog:read`, `usage:read`, and optional `jobs:legacy`.
+- The operator key cannot authenticate to the new generic capability endpoints, and consumer keys cannot edit provider settings.
+- Backend usage entries are tagged with the authenticated consumer ID and read-only summaries are filtered by that ID.
+- Legacy `/api/jobs` can still be accessed by the operator or by a consumer explicitly assigned `jobs:legacy`; this is for old POC comparison only.
+- Invalid credentials or duplicate credentials fail closed at process startup. **No separate consumer key is preconfigured by default**; staging must explicitly provision it.
+- No production-grade credential vault, rotation policy, revocation audit, distributed rate limiter or quota implementation exists yet.
+
+`server/capability-http.test.js` exercises actual HTTP route access with local fixture credentials and no provider requests. This is a stricter boundary than the baseline POC's shared admin key.
