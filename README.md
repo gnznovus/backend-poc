@@ -136,29 +136,33 @@ If the local `run browser:local:probe` succeeds but `POST /api/browser/probe` sa
 After updating the backend, run `npm test` and restart the Node application. Then retry **Run Chromium probe** from the React dashboard. Do not reinstall Chromium or the private libraries unless their folders have been removed.
 
 
-## Experimental real AI workflow (integration checkpoint, not final production POC)
+## Experimental AI provider configuration — backend-managed
 
-The backend now has a third job mode, `ai`, alongside the unchanged `mock` and `html` baselines. Both the React control panel and the separate `consumer-poc` WordPress plugin can submit it. This code path is **not deployed or live-provider verified merely because it is committed**.
+The POC dashboard now supports **server-side encrypted provider credentials**, Anthropic model discovery, manually verified token prices, a job-level budget estimate, and an explicit paid-AI toggle. There is **no need** to put an Anthropic API key, model ID, or paid-AI enable flag in Plesk environment variables.
 
-Paid execution is **disabled by default**. After authorization and a verified budget, set `SYNDAMORPH_POC_ENABLE_PAID_AI=true` in the Node/Plesk environment to opt in. Removing it immediately disables new provider requests after restart. This explicit opt-in is not a substitute for monetary budget enforcement.
+Keep the existing `SYNDAMORPH_POC_API_KEY` environment variable: it authenticates both WordPress and the React dashboard and is the key material from which the provider-storage encryption key is derived using HKDF + AES-256-GCM. **Rotating this transport key makes existing encrypted provider settings unreadable; re-enter the provider credential afterward.** Use a strong random secret (32 bytes minimum recommended). This disposable POC uses one shared administrative secret rather than per-user authorization.
 
-Configure these secrets **only on the Node/Plesk server**:
+### First setup on Plesk
 
-- `SYNDAMORPH_POC_ANTHROPIC_API_KEY`: a dedicated Anthropic API credential, never the WordPress transport key.
-- `SYNDAMORPH_POC_ANTHROPIC_MODEL`: the **exact provider API model identifier** approved for the experiment (do not infer an identifier from a product name).
+1. Pull the latest `gnznovus/backend-poc` **main**, run `npm test`, run `npm run build`, and restart the Node application.
+2. Open the dashboard over HTTPS; enter the existing POC transport API key in **Backend access**.
+3. Under **AI provider configuration**, click **Load saved settings** (optional on first use).
+4. Paste an Anthropic API key, leave the model empty and paid AI disabled, and click **Save provider settings**. The credential is stored encrypted under `.poc-private/provider.enc.json` (gitignored, private file/directory permissions) and is never returned through the read API.
+5. Click **Refresh provider models**; select a returned model **ID**. The model list is fetched directly from Anthropic using the saved server-side credential.
+6. Enter the model's independently verified **input/output USD per 1 million tokens** and a **maximum job budget USD**. Model discovery intentionally does not guess prices.
+7. Save again with paid AI **disabled**. When ready for one explicitly authorized paid integration test, tick **Enable paid AI execution** and save. Disable it afterward if no further runs are approved.
 
-The existing `SYNDAMORPH_POC_API_KEY` continues to authenticate the dashboard and WordPress consumer. Never paste the provider credential into WordPress or React. Restart the Node app after configuring the server secrets. Without explicit opt-in a job fails with `paid_ai_disabled`; missing credentials or model configuration produces `provider_not_configured`, not a mock fallback.
+### Backend API (all under existing X-API-Key authentication)
 
-Submit `{"mode":"ai","title":"Hotel demo","sourceHtml":"<h1>Hotel demo</h1><p>Welcome to our hotel.</p>"}` via the normal authenticated POST `/api/jobs`. Poll `GET /api/jobs/{id}` and import the returned Gutenberg draft from WordPress **only when completed**. The backend admits one AI job at a time, makes at most four model calls (intake, Designer, Developer, Validator), uses strict JSON contracts, caps model output to 2,048 tokens per call, times out calls, rejects unsupported markup and fails closed on negative validation. It preserves phase history and provider usage counts. This is paid usage whenever valid credentials are configured.
+- `GET /api/provider/config`: masked status, selected model, pricing, max job budget and enabled state; never exposes the credential.
+- `PUT /api/provider/config`: save/replace credential and model/pricing/budget/enable toggle, JSON request body.
+- `GET /api/provider/models`: discover available Anthropic model IDs and friendly names, using the encrypted stored key.
+- `POST /api/jobs` with `{"mode":"ai", "title":"Hotel demo", "sourceHtml":"<h1>Hotel demo</h1><p>Welcome.</p>"}`: run the constrained four-stage POC. The WordPress `consumer-poc` already supports this mode and imports validated native Gutenberg drafts.
 
-**Limits:** This is an integration adapter, not a migration of the real SyndaMorph collaborative team. It currently accepts only the strict plain `h1`–`h6`/`p` subset, and the Validator performs model review plus deterministic HTML compilation. No real-site URL capture, visual comparison, adaptive surgery, WordPress editor/frontend visual QA, persistent job storage, or currency-denominated per-job budget enforcement is implemented here. The standalone Chromium probe remains separate. **Do not interpret four sequential role calls as proof of production-quality autonomous collaboration.** Do not use this experimental mode with untrusted clients or open public access.
+The pipeline **rejects jobs before the paid call** if disabled, unconfigured, or if a conservative four-call estimated maximum exceeds the configured per-job budget. It records returned token usage and estimates actual per-call cost using the user-entered rates. The estimate assumes up to 32,768 input and 2,048 output tokens per call; it is **not** an exact provider billing cap, organization-wide spend limit or guaranteed token-count bound. Do not treat user-entered pricing or estimates as independent provider billing verification. The current POC also lacks persistent paid-job accounting, cumulative spending caps, and production-grade secret management; operate under tightly controlled credentials and authorization.
 
-### Validation gates
+**This is still a limited integration POC.** Source is strict plain h1–h6 / p HTML, not a real captured web page. Four sequential provider calls do not represent full SyndaMorph collaboration. The fixed Chromium probe is separate; real Playwright discovery, the original SyndaMorph compiler, browser visual QA, Adaptive Surgery, persistent jobs, and full WordPress editor/frontend acceptance are still pending.
 
-1. Run `npm install && npm test && npm run build` (GitHub Actions `POC checks` also runs these without any paid API calls).
-2. Verify the original mock/HTML jobs and existing WordPress draft import still work.
-3. Set the exact approved model and credential; obtain explicit approval for live provider usage and its budget before initiating paid jobs.
-4. Execute one small real provider job; inspect phases, usage, provider failures and Gutenberg validity in WordPress. Failed paid jobs still count toward the allowed validation runs.
-5. Only after this checkpoint passes: integrate the shared real-site browser capture, original SyndaMorph compiler, evidence-driven QA/surgery and budget enforcement. Those are **not complete** in this POC.
+### Deployment verification
 
-Do not change `gnznovus/SyndaMorph` main, its released v0.11.1, or the existing feature branch as part of this disposable experiment.
+Run `npm test` and `npm run build`, then restart `app.js`. Check the new provider configuration panel, confirm credential masking, save a key first, discover models, then save exact model/rates/budget. Recheck existing mock, HTML, and Chromium probe workflows. A live paid test is **not** performed automatically by installing or running tests. The source POC main/stable `gnznovus/SyndaMorph` remains untouched.
