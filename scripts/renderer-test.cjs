@@ -4,7 +4,17 @@
 const {spawn} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
 const path = require('node:path');
+const fs = require('node:fs');
 const {createRendererServer} = require('../renderer/server');
+
+// The in-process test server owns the real browser workers. Set its native
+// library path before it spawns any worker, not just in the test-client child.
+const libraryRoot=path.resolve(__dirname,'../.local-browser-libs');
+if(fs.existsSync(libraryRoot)){
+  const existing=(process.env.LD_LIBRARY_PATH||'').split(':').filter(Boolean);
+  if(!existing.includes(libraryRoot))
+    process.env.LD_LIBRARY_PATH=[libraryRoot,...existing].join(':');
+}
 
 async function main() {
   const token=randomBytes(40).toString('hex');
@@ -21,15 +31,11 @@ async function main() {
     if(!address || typeof address==='string')throw Error('renderer_test_bind_failed');
     const tests=['transport.test.js','inspect.test.js','overlap.test.js']
       .map(file=>path.resolve(__dirname,'../renderer',file));
-    const libraryRoot=path.resolve(__dirname,'../.local-browser-libs');
-    const libraryPath=require('node:fs').existsSync(libraryRoot)?
-      [libraryRoot,process.env.LD_LIBRARY_PATH].filter(Boolean).join(':'):
-      process.env.LD_LIBRARY_PATH;
     const child=spawn(process.execPath,['--test',...tests],{
       cwd:path.resolve(__dirname,'..'),
       env:{...process.env,SYNDA_RENDER_TEST_URL:'http://127.0.0.1:'+address.port,
         SYNDAMORPH_RENDERER_TOKEN:token,
-        ...(libraryPath?{LD_LIBRARY_PATH:libraryPath}:{})},
+        ...(process.env.LD_LIBRARY_PATH?{LD_LIBRARY_PATH:process.env.LD_LIBRARY_PATH}:{})},
       stdio:'inherit'
     });
     const exit=await new Promise(resolve=>{
