@@ -14,6 +14,7 @@ import {admitConsumerInference} from './consumer-admission.js';
 import {runBrowserCapability} from './capability-browser-runner.js';
 import {getProviderSummary, saveProviderSettings, discoverProviderModels, getConsumerCatalog} from './provider-settings.js';
 import {runIsolatedBrowserProbe} from './browser-probe-runner.js';
+import {serveRendererCapability,rendererCapabilityPath} from './renderer-capability.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -49,7 +50,8 @@ const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset
 export function createServer({
   generate=executeGeneration,
   stream=streamGeneration,
-  infer=executeInference
+  infer=executeInference,
+  rendererProxy=serveRendererCapability
 }={}) {
   return http.createServer(async (req,res) => {
     try {
@@ -208,6 +210,14 @@ export function createServer({
             return send(res,error==='inference_busy'||error==='provider_rate_limited'?429:
               error==='invalid_inference_request'?400:503,{error});
           } finally {inferenceRunning=false;}
+        }
+        // Original SyndaMorph renderer v2: full screenshot/DOM/a11y contract.
+        // Authorization is checked above before any private renderer work.
+        if (url.pathname.startsWith('/api/capabilities/renderer/')) {
+          const rendererRoute=url.pathname.slice('/api/capabilities/renderer'.length);
+          if(!rendererCapabilityPath(rendererRoute,req.method))
+            return send(res,404,{error:'renderer_route_forbidden'});
+          return await rendererProxy(req,res,rendererRoute,{secret});
         }
         if (url.pathname==='/api/capabilities/browser/inspect' && req.method==='POST') {
           if (capabilityBrowserRunning) return send(res,429,{error:'browser_busy'});
