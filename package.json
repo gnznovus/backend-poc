@@ -18,7 +18,8 @@
     "browser:local:install-all": "node scripts/browser-batch-deps.js",
     "renderer:prepare": "npm install --prefix renderer --no-audit --no-fund && cd renderer && npx playwright install chromium",
     "renderer:test": "node scripts/renderer-test.cjs",
-    "renderer:diagnose": "node scripts/renderer-diagnose.cjs"
+    "renderer:diagnose": "node scripts/renderer-diagnose.cjs",
+    "renderer:deps": "node scripts/browser-batch-deps.js --renderer"
   },
   "dependencies": {
     "react": "^19.1.0",
