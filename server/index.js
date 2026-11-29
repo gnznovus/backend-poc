@@ -48,7 +48,7 @@ export function createServer() {
         if (url.pathname==='/api/provider/config' && req.method==='PUT') {
           try{return send(res,200,saveProviderSettings(await readJson(req,4096)));}
           catch(e) {
-            const error=['invalid_provider_settings','provider_not_configured','json_required','too_large','invalid_json'].includes(e.message)?e.message:'config_unavailable';
+            const error=['invalid_provider_settings','pricing_managed_by_server','provider_not_configured','json_required','too_large','invalid_json'].includes(e.message)?e.message:'config_unavailable';
             return send(res,error==='config_unavailable'?503:400,{error});
           }
         }
