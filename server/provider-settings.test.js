@@ -26,7 +26,7 @@ test('encrypted settings persist and never return a credential',async()=>{
       assert.equal(opts.headers['x-api-key'],'test-private-credential-value');
       return {ok:true,json:async()=>({data:[{id:'claude-model-fixture',display_name:'Fixture model'}]})};
     }});
-    assert.deepEqual(catalog,[{id:'claude-model-fixture',label:'Fixture model',pricing:null}]);
+    assert.deepEqual(catalog,[{id:'claude-model-fixture',label:'Fixture model',pricing:null,maxOutputTokens:null}]);
     assert.deepEqual(modelPricing('claude-haiku-5-5').input,0.1);
     assert.deepEqual(modelPricing('claude-haiku-5-5').output,0.5);
     const configured=saveProviderSettings({model:'claude-haiku-5-5',maxJobBudgetUsd:1,enabled:true});
