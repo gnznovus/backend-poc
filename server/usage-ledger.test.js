@@ -45,3 +45,19 @@ test('ledger with invalid lines fails closed instead of inventing totals',()=>{
     assert.throws(()=>readUsageSummary({filename:file}),/usage_logging_unavailable/);
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('usage summary is isolated by authenticated consumer identity',()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'usage-scope-'));
+  const filename=path.join(dir,'usage.jsonl');
+  const common={operation:'ai.text',result:{model:'claude-haiku-5-5',
+    usage:{inputTokens:30,outputTokens:10},estimatedCostUsd:0.001}};
+  try{
+    appendUsageRecord({...common,consumerId:'wordpress_poc'},{filename});
+    appendUsageRecord({...common,consumerId:'another_consumer'},{filename});
+    const first=readUsageSummary({filename,consumerId:'wordpress_poc'});
+    const second=readUsageSummary({filename,consumerId:'another_consumer'});
+    assert.equal(first.events,1);
+    assert.equal(second.events,1);
+    assert.equal(first.usage.inputTokens,30);
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
