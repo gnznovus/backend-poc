@@ -4,7 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import crypto from 'node:crypto';
 import {JobStore} from './core.js';
-import {browserProbe} from './browser-probe.js';
+import {runIsolatedBrowserProbe} from './browser-probe-runner.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -33,7 +33,7 @@ export function createServer() {
           if (probeRunning) return send(res,429,{error:'probe_busy'});
           probeRunning = true;
           try {
-            const result = await browserProbe();
+            const result = await runIsolatedBrowserProbe();
             return send(res,result.ok?200:503,result);
           } finally {probeRunning = false;}
         }
