@@ -19,7 +19,7 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
   const consumer=crypto.randomBytes(32).toString('hex');
   process.env.SYNDAMORPH_POC_API_KEY=admin;
   process.env.SYNDAMORPH_POC_CONSUMER_KEYS_JSON=JSON.stringify([
-    {id:'wordpress_poc',key:consumer,scopes:['usage:read','catalog:read','jobs:legacy','ai:execute'],monthlyUsdLimit:0.00001}
+    {id:'wordpress_poc',key:consumer,scopes:['usage:read','catalog:read','jobs:legacy','ai:execute'],monthlyUsdLimit:0.001}
   ]);
   process.env.SYNDAMORPH_POC_USAGE_FILE=path.join(dir,'usage.jsonl');
   process.env.SYNDAMORPH_POC_REQUEST_CLAIMS_DIR=path.join(dir,'claims');
@@ -28,7 +28,14 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
   let server;
   try {
     const {createServer}=await import('./index.js');
-    server=createServer();
+    server=createServer({stream:async function*(){
+      yield {type:'delta',text:'ok'};
+      yield {type:'final',result:{
+        text:'ok',model:'claude-haiku-5-5',stopReason:'end_turn',
+        usage:{inputTokens:10,outputTokens:2,cacheReadTokens:0,cacheWriteTokens:0},
+        metering:'provider_reported',estimatedCostUsd:0.000002,reservedEstimateUsd:0.0005
+      }};
+    }});
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
     const address=server.address();
     const request=(route,headers={},method='GET')=>fetch('http://127.0.0.1:'+address.port+route,{method,headers});
@@ -66,7 +73,18 @@ test('HTTP routes enforce operator vs consumer scope and private usage',async()=
     assert.equal((await configure({apiKey:'fixture-provider-key-not-a-real-credential',
       model:'claude-haiku-5-5',maxJobBudgetUsd:1})).status,200);
     assert.equal((await configure({enabled:true})).status,200);
-    // This request exceeds the conservative consumer quota of 0.00001 USD.
+    // Successful streaming must terminate exactly once after final event.
+    const sse=await fetch('http://127.0.0.1:'+address.port+'/api/capabilities/ai/generate-stream',{
+      method:'POST',headers:{'X-Consumer-Key':consumer,'X-Request-Id':'aabbccdd-2233-4433-8833-abcdef123456',
+        'Content-Type':'application/json'},
+      body:JSON.stringify({system:'a',input:'b',maxTokens:1024})
+    });
+    assert.equal(sse.status,200);
+    const streamBody=await sse.text();
+    assert.match(streamBody,/"type":"delta"/);
+    assert.match(streamBody,/"type":"final"/);
+    assert.equal((streamBody.match(/data: /g)||[]).length,2);
+    // This request exceeds the conservative consumer quota of 0.001 USD.
     const quotaId='e3c57245-3c42-4b27-98d1-4dfd11b7fbca';
     const exhausted=await submit(quotaId,50000);
     assert.equal(exhausted.status,429);
