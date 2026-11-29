@@ -8,6 +8,32 @@ const directory = path.join(root, '.poc-private');
 const defaultFile = path.join(directory, 'provider.enc.json');
 const configFile = () => process.env.SYNDAMORPH_POC_CONFIG_FILE || defaultFile;
 const endpoint = 'https://api.anthropic.com/v1/models';
+// Synced with SyndaMorph experimental branch: plugin/includes/ai-models.php
+// Published standard pricing snapshot verified 2026-11-24; provider /v1/models has no prices.
+export const PRICING_REFERENCE = Object.freeze({
+  'claude-fable-5-2':[8,40],
+  'claude-haiku-5-5':[0.1,0.5],
+  'claude-sonnet-5-5':[2,10],
+  'claude-opus-5-5':[4,20],
+  'claude-fable-5-1':[10,50],
+  'claude-opus-5':[5,25],
+  'claude-sonnet-5':[2,10],
+  'claude-fable-5':[10,50],
+  'claude-opus-4-8':[5,25],
+  'claude-opus-4-7':[5,25],
+  'claude-sonnet-4-6':[3,15],
+  'claude-opus-4-6':[5,25],
+  'claude-opus-4-5-20251101':[5,25],
+  'claude-haiku-4-5-20251001':[1,5]
+});
+export function modelPricing(id){
+  const rates=Object.hasOwn(PRICING_REFERENCE,id)?PRICING_REFERENCE[id]:null;
+  if(!rates)return null;
+  return {input:rates[0],output:rates[1],source:'https://platform.claude.com/docs/en/about-claude/pricing',
+    verifiedAt:'2026-11-24',
+    note:id==='claude-haiku-5-5'?'Standard rates apply only to prompts up to 100K tokens. Longer prompts have higher rates.':''};
+}
+
 const defaults = Object.freeze({provider:'anthropic', model:'', maxJobBudgetUsd:1, inputPricePerMillion:0, outputPricePerMillion:0, enabled:false});
 const token = () => {
   const secret=process.env.SYNDAMORPH_POC_API_KEY || '';
@@ -49,13 +75,18 @@ const modelId=value=>typeof value==='string' && /^[a-z0-9][a-z0-9._-]{2,127}$/i.
 
 export function getProviderSummary(){
   const c=read();
-  return {provider:'anthropic',hasKey:!!c.apiKey,model:c.model||'',enabled:!!c.enabled,
+  const pricing=modelPricing(c.model||'');
+  return {provider:'anthropic',hasKey:!!c.apiKey,model:c.model||'',pricing,enabled:!!c.enabled,
     maxJobBudgetUsd:c.maxJobBudgetUsd,inputPricePerMillion:c.inputPricePerMillion,
     outputPricePerMillion:c.outputPricePerMillion,configured:!!(c.apiKey&&c.model&&c.inputPricePerMillion&&c.outputPricePerMillion)};
 }
 export function getProviderConfig(){
   const c=read();
   if(!c.enabled)throw Error('paid_ai_disabled');
+  const pricing=modelPricing(c.model);
+  if(!pricing)throw Error('model_pricing_unavailable');
+  c.inputPricePerMillion=pricing.input;
+  c.outputPricePerMillion=pricing.output;
   if(!c.apiKey || !modelId(c.model) || !money(c.maxJobBudgetUsd) ||
      !money(c.inputPricePerMillion,1000)||!money(c.outputPricePerMillion,1000))
     throw Error('provider_not_configured');
@@ -81,16 +112,20 @@ export function saveProviderSettings(input){
     if(input.model!==next.model)next.enabled=false;
     next.model=input.model;
   }
-  for(const [key,max] of [['maxJobBudgetUsd',100],['inputPricePerMillion',1000],['outputPricePerMillion',1000]]) {
-    if(Object.hasOwn(input,key)){
-      if(!money(input[key],max))throw Error('invalid_provider_settings');
-      if(input[key]!==next[key])next.enabled=false;
-      next[key]=input[key];
-    }
+  if(Object.hasOwn(input,'inputPricePerMillion')||Object.hasOwn(input,'outputPricePerMillion'))
+    throw Error('pricing_managed_by_server');
+  if(Object.hasOwn(input,'maxJobBudgetUsd')){
+    if(!money(input.maxJobBudgetUsd))throw Error('invalid_provider_settings');
+    if(input.maxJobBudgetUsd!==next.maxJobBudgetUsd)next.enabled=false;
+    next.maxJobBudgetUsd=input.maxJobBudgetUsd;
   }
+  const pricing=modelPricing(next.model);
+  next.inputPricePerMillion=pricing?.input||0;
+  next.outputPricePerMillion=pricing?.output||0;
+  if(!pricing)next.enabled=false;
   if(Object.hasOwn(input,'enabled')) {
     if(typeof input.enabled!=='boolean')throw Error('invalid_provider_settings');
-    if(input.enabled && (!next.apiKey||!modelId(next.model)||!money(next.maxJobBudgetUsd)||
+    if(input.enabled && (!next.apiKey||!modelId(next.model)||!pricing||!money(next.maxJobBudgetUsd)||
       !money(next.inputPricePerMillion,1000)||!money(next.outputPricePerMillion,1000)))
       throw Error('provider_not_configured');
     next.enabled=input.enabled;
@@ -112,7 +147,8 @@ export async function discoverProviderModels({fetchImpl=fetch}={}){
   try{data=await response.json();}catch{throw Error('provider_response_invalid');}
   if(!Array.isArray(data?.data))throw Error('provider_response_invalid');
   return data.data.slice(0,100).filter(item=>modelId(item?.id)).map(item=>({
-    id:item.id,label:typeof item.display_name==='string'?item.display_name.slice(0,160):item.id
+    id:item.id,label:typeof item.display_name==='string'?item.display_name.slice(0,160):item.id,
+    pricing:modelPricing(item.id)
   }));
 }
 
