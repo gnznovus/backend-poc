@@ -1,16 +1,23 @@
 // Read-only, no-paid-inference probe of the complete backend consumer-auth
 // -> renderer proxy -> loopback Protocol v2 health path.
 // Runs an isolated ephemeral API listener, never the deployed public port.
-import {createServer} from '../server/index.js';
-import {parseConsumerCredentials} from '../server/consumer-auth.js';
+// Uses ephemeral test credentials; this is NOT a probe of live Passenger auth.
+import crypto from 'node:crypto';
 
 const report=(key,value)=>console.log(key+': '+value);
 let server;
 try{
-  const secret=process.env.SYNDAMORPH_POC_API_KEY||'';
-  const consumers=parseConsumerCredentials(process.env.SYNDAMORPH_POC_CONSUMER_KEYS_JSON,secret);
-  const consumer=consumers.find(x=>x.scopes.has('browser:inspect'));
-  if(!consumer)throw Error('renderer_consumer_missing');
+  // Plesk's npm command executor may not inherit the running app's
+  // secrets. This disposable process must NEVER need or read production keys.
+  const secret=crypto.randomBytes(32).toString('hex');
+  const consumerKey=crypto.randomBytes(32).toString('hex');
+  process.env.SYNDAMORPH_POC_API_KEY=secret;
+  process.env.SYNDAMORPH_POC_CONSUMER_KEYS_JSON=JSON.stringify([
+    {id:'renderer_probe',key:consumerKey,scopes:['browser:inspect']}
+  ]);
+  // index.js validates credentials at module evaluation time. Load it
+  // only after supplying isolated credentials, never as a static import.
+  const {createServer}=await import('../server/index.js');
   server=createServer();
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
@@ -19,10 +26,11 @@ try{
   const address=server.address();
   if(!address||typeof address==='string')throw Error('gateway_listener_unavailable');
   const response=await fetch('http://127.0.0.1:'+address.port+'/api/capabilities/renderer/healthz',{
-    headers:{'x-consumer-key':consumer.key},redirect:'error',signal:AbortSignal.timeout(12000)
+    headers:{'x-consumer-key':consumerKey},redirect:'error',signal:AbortSignal.timeout(12000)
   });
   let data;
   try{data=await response.json();}catch{data=null;}
+  report('Credential context','ephemeral isolated fixture (not live Plesk)');
   report('Consumer authorization',response.status===403?'FAIL':'accepted');
   report('Gateway HTTP',response.status);
   report('Renderer category',typeof data?.error==='string'?data.error:'none');
