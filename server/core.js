@@ -45,6 +45,7 @@ export class JobStore {
     const validated = validateInput(input);
     // Validate and compile HTML before creating the job, so unsupported source fails immediately.
     const realResult = validated.mode === 'html' ? compileHtml(validated) : null;
+    if (validated.mode === 'ai') compileHtml(validated); // Reject unsupported source before any paid request.
     const id = crypto.randomUUID();
     const job = {id, title: validated.title, status: 'running', phase: 'Queued', history: [], result: null, createdAt: new Date().toISOString()};
     this.jobs.set(id, job);
