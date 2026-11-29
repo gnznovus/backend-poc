@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {runRealAiJob,anthropicText} from './real-ai.js';
+import {runRealAiJob,anthropicText,classifyProviderStatus} from './real-ai.js';
 import {authorizeJobBudget,estimateWorstCaseJobUsd,estimateUsageUsd} from './provider-settings.js';
 import {validateInput} from './core.js';
 
@@ -45,11 +45,13 @@ test('unsupported developer markup fails before delivery',async()=>{
 test('model requests use encrypted-store supplied credentials and hide provider errors',async()=>{
   const fakeFetch=async(_url,opts)=>{
     assert.equal(opts.headers['x-api-key'],config.apiKey);
-    assert.equal(JSON.parse(opts.body).model,config.model);
+    const payload=JSON.parse(opts.body);
+    assert.equal(payload.model,config.model);
+    assert.equal(Object.hasOwn(payload,'temperature'),false); // Haiku 5.5 rejects non-default temperatures.
     return {ok:false,status:401,json:async()=>({error:'secret detail'})};
   };
   await assert.rejects(anthropicText({system:'test',prompt:'test',fetchImpl:fakeFetch,config}),e=>{
-    assert.equal(e.message,'provider_request_failed');return true;
+    assert.equal(e.message,'provider_authentication_failed');return true;
   });
 });
 test('conservative budget rejects before any paid API request',async()=>{
@@ -61,4 +63,27 @@ test('conservative budget rejects before any paid API request',async()=>{
   assert.ok(estimateWorstCaseJobUsd(config)>0);
   assert.equal(estimateUsageUsd(config,{inputTokens:1000000,outputTokens:1000000}),0.60);
   assert.ok(authorizeJobBudget(config)<config.maxJobBudgetUsd);
+});
+
+test('Anthropic upstream errors are distinguished without echoing provider bodies',async()=>{
+ const cases=[[400,'provider_invalid_request'],[401,'provider_authentication_failed'],
+  [402,'provider_billing_required'],[403,'provider_permission_denied'],
+  [404,'provider_model_not_found'],[429,'provider_rate_limited'],
+  [500,'provider_unavailable'],[529,'provider_unavailable']];
+ for(const [status,reason] of cases){
+  assert.equal(classifyProviderStatus(status),reason);
+  await assert.rejects(anthropicText({system:'test',prompt:'test',config,
+   fetchImpl:async()=>({ok:false,status,json:async()=>({error:{message:'private upstream body'}})})}),
+   e=>e.message===reason&&!e.message.includes('private upstream body'));
+ }
+});
+test('Haiku 5.5 does not send obsolete sampling override and can parse usage',async()=>{
+ const result=await anthropicText({system:'test',prompt:'test',config:{...config,model:'claude-haiku-5-5'},
+  fetchImpl:async(_url,opts)=>{
+   const payload=JSON.parse(opts.body);
+   assert.equal(Object.hasOwn(payload,'temperature'),false);
+   assert.equal(payload.model,'claude-haiku-5-5');
+   return {ok:true,json:async()=>({stop_reason:'end_turn',content:[{type:'text',text:'{"summary":"ok","constraints":[]}'}],usage:{input_tokens:11,output_tokens:5}})};
+  }});
+ assert.deepEqual(result.usage,{inputTokens:11,outputTokens:5});
 });
