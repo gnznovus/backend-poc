@@ -14,5 +14,9 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - name: Install original Protocol v2 renderer dependencies
+        run: npm install --prefix renderer --no-audit --no-fund
       - run: npm test
+      - name: Original renderer transport/contract regression
+        run: node --test renderer/transport.test.js renderer/inspect.test.js renderer/overlap.test.js
       - run: npm run build
