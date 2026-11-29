@@ -189,6 +189,10 @@ export function authorizeJobBudget(c) {
   return estimate;
 }
 export function estimateUsageUsd(c, usage) {
-  return ((usage.inputTokens||0)*c.inputPricePerMillion+
+  // Match SyndaMorph's production collaboration cost formula. These are
+  // estimates; billed provider charges and long-context rates can differ.
+  return (((usage.inputTokens||0)+
+    (usage.cacheReadTokens||0)*0.1+
+    (usage.cacheWriteTokens||0)*1.25)*c.inputPricePerMillion+
     (usage.outputTokens||0)*c.outputPricePerMillion)/1_000_000;
 }
