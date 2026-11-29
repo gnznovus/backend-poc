@@ -1,3 +1,4 @@
+import {compileHtml} from './html-compiler.js';
 import crypto from 'node:crypto';
 
 export const phases = ['Source intake', 'Designer', 'Developer', 'Validator'];
@@ -7,9 +8,15 @@ const strip = value => String(value).replace(/\s+/g, ' ').trim();
 export function validateInput(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('invalid_job');
   const title = strip(raw.title ?? '');
+  const mode = raw.mode === 'html' ? 'html' : 'mock';
   const brief = strip(raw.brief ?? '');
-  if (title.length < 2 || title.length > 100 || brief.length < 5 || brief.length > 1200) throw new Error('invalid_job');
-  return {title, brief};
+  if (title.length < 2 || title.length > 100) throw new Error('invalid_job');
+  if (mode === 'html') {
+    if (typeof raw.sourceHtml !== 'string' || raw.sourceHtml.length > 12000) throw new Error('invalid_source_html');
+    return {title, mode, sourceHtml:raw.sourceHtml};
+  }
+  if (brief.length < 5 || brief.length > 1200) throw new Error('invalid_job');
+  return {title, mode, brief};
 }
 
 export function compile(input) {
@@ -35,11 +42,13 @@ export class JobStore {
   constructor({stepDelayMs = 400} = {}) {this.jobs = new Map(); this.stepDelayMs = stepDelayMs;}
   create(input) {
     const validated = validateInput(input);
+    // Validate and compile HTML before creating the job, so unsupported source fails immediately.
+    const realResult = validated.mode === 'html' ? compileHtml(validated) : null;
     const id = crypto.randomUUID();
     const job = {id, title: validated.title, status: 'running', phase: 'Queued', history: [], result: null, createdAt: new Date().toISOString()};
     this.jobs.set(id, job);
     const next = i => {
-      if (i >= phases.length) {job.status='completed'; job.phase='Complete'; job.result=compile(validated);return;}
+      if (i >= phases.length) {job.status='completed'; job.phase='Complete'; job.result=realResult || compile(validated);return;}
       job.phase=phases[i]; job.history.push({phase: phases[i], at: new Date().toISOString()});
       const timer = setTimeout(() => next(i + 1), this.stepDelayMs);
       timer.unref?.();
