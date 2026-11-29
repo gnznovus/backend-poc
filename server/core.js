@@ -1,4 +1,5 @@
 import {runRealAiJob} from './real-ai.js';
+import {getProviderConfig, authorizeJobBudget} from './provider-settings.js';
 import {compileHtml} from './html-compiler.js';
 import crypto from 'node:crypto';
 
@@ -46,6 +47,8 @@ export class JobStore {
     // Validate and compile HTML before creating the job, so unsupported source fails immediately.
     const realResult = validated.mode === 'html' ? compileHtml(validated) : null;
     if (validated.mode === 'ai') compileHtml(validated); // Reject unsupported source before any paid request.
+    const config=validated.mode==='ai' && this.realAiRunner===runRealAiJob ? getProviderConfig() : null;
+    if(config)authorizeJobBudget(config);
     const id = crypto.randomUUID();
     const job = {id, title: validated.title, status: 'running', phase: 'Queued', history: [], result: null, createdAt: new Date().toISOString()};
     this.jobs.set(id, job);
@@ -56,7 +59,10 @@ export class JobStore {
       job.mode='ai';
       queueMicrotask(async () => {
         try {
-          job.result = await this.realAiRunner(validated, {onPhase: phase => {
+          job.result = await this.realAiRunner(validated, {config:config || undefined, onUsage: item => {
+            if(!job.usage)job.usage=[];
+            job.usage.push(item);
+          },onPhase: phase => {
             job.phase=phase;
             job.history.push({phase,at:new Date().toISOString()});
           }});
