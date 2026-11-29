@@ -96,3 +96,14 @@ curl -sS -i -X POST 'https://poc.syndacast.com/api/browser/probe' -H "X-API-Key:
 You can instead run `npm run probe` locally in the backend directory to test Chromium without an API request. **Do not paste the key or an authenticated command containing its literal value into a screenshot, issue, or public chat.**
 
 Passing this probe demonstrates one-off Chromium launch, render, screenshot and cleanup **on that Plesk environment**. It does **not** prove real URL capture, concurrency under load, sustained resource usage, or security isolation for arbitrary websites. If browser startup fails due to Plesk restrictions, move browser execution into a separately controlled Docker worker and keep the same Node-facing API contract.
+
+## Optional rootless ATK experiment (no sudo)
+
+Only for a Debian/Ubuntu-compatible host that cannot install browser system dependencies. Pull the latest backend code. In Plesk's npm runner:
+
+1. `run browser:local:install-atk` — use `apt-get download` without root, extract **only ATK shared libraries** from the distro package under `.local-browser-libs/`.
+2. `run browser:local:probe` — run the **local** Playwright probe in a child process with that private directory prepended to `LD_LIBRARY_PATH`.
+
+No sudo, `dpkg -i`, global `npm` packages, or changes to the live Node environment. The public browser probe endpoint will **not** use these private libraries. The library folder is gitignored.
+
+This may expose the **next** missing shared library; it is a single-dependency experiment, not a full Chromium dependency installer. The host may also block Chromium for other reasons. If the Linux distribution is unsupported or the package cannot be downloaded, the script stops. Do not use this private-library workaround as a production security or reliability solution; request host-provided dependencies or a dedicated browser worker instead.
