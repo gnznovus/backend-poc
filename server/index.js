@@ -10,6 +10,7 @@ import {streamGeneration} from './capability-stream.js';
 import {appendUsageRecord,readUsageSummary} from './usage-ledger.js';
 import {parseConsumerCredentials,authorizeConsumer} from './consumer-auth.js';
 import {claimPaidRequest} from './request-claims.js';
+import {saveStreamOutcome,readStreamOutcome,expireStreamResults} from './stream-receipts.js';
 import {admitConsumerInference} from './consumer-admission.js';
 import {runBrowserCapability} from './capability-browser-runner.js';
 import {getProviderSummary, saveProviderSettings, discoverProviderModels, getConsumerCatalog} from './provider-settings.js';
@@ -56,7 +57,8 @@ export function createServer({
   rendererProxy=serveRendererCapability,
   captureProxy=captureCapability
 }={}) {
-  return http.createServer(async (req,res) => {
+  const cleanup=setInterval(expireStreamResults,60000).unref();
+  const server=http.createServer(async (req,res) => {
     try {
       const url = new URL(req.url,'http://localhost');
       if (url.pathname==='/api/health' && req.method==='GET') return send(res,200,{ok:true,engine:'deterministic-mock',version:1});
@@ -110,6 +112,13 @@ export function createServer({
           try{return send(res,200,readUsageSummary({consumerId:consumer.id}));}
           catch{return send(res,503,{error:'usage_logging_unavailable'});}
         }
+        if (url.pathname.startsWith('/api/capabilities/ai/requests/') && req.method==='GET') {
+          const id=url.pathname.split('/').at(-1);
+          try{
+            const receipt=readStreamOutcome({consumer:consumer.id,id,secret});
+            return receipt?send(res,200,receipt):send(res,404,{error:'request_status_unavailable'});
+          }catch{return send(res,503,{error:'request_status_unavailable'});}
+        }
         const claimInference = (operation,input) => {
           try {
             claimPaidRequest({consumerId:consumer.id,requestId:req.headers['x-request-id'],operation});
@@ -134,13 +143,26 @@ export function createServer({
           let input;
           try{input=await readJson(req,9000000);}
           catch(e){return send(res,e.message==='too_large'?413:e.message==='json_required'?415:400,{error:e.message});}
+          if (generationRunning) return send(res,429,{error:'generation_busy'});
+          const id=req.headers['x-request-id'];
+          const receipt={consumer:consumer.id,id,secret};
           const identityError=claimInference('ai.generate-stream',input);
-          if(identityError)return send(res,identityError.status,{error:identityError.error});
+          if(identityError){
+            if(!['request_already_claimed','request_already_reserved','request_claim_unavailable'].includes(identityError.error)){
+              try{saveStreamOutcome({...receipt,state:'not_dispatched'});}catch{}
+            }
+            return send(res,identityError.status,{error:identityError.error});
+          }
           generationRunning=true;
-          let started=false;
+          let started=false, completed=false;
           try {
             for await(const event of stream(input)){
-              if(event.type==='final')appendUsageRecord({operation:'ai.generate-stream',result:event.result,consumerId:consumer.id});
+              if(event.type==='final'){
+                appendUsageRecord({operation:'ai.generate-stream',result:event.result,consumerId:consumer.id,requestId:id});
+                saveStreamOutcome({...receipt,state:'completed',result:event.result,retain:req.headers['x-syndamorph-reconcile']==='1'});
+                completed=true;
+              }
+              if(res.destroyed||res.writableEnded)continue;
               if(!started){
                 res.writeHead(200,{'Content-Type':'text/event-stream; charset=utf-8',
                   'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Accel-Buffering':'no'});
@@ -148,9 +170,17 @@ export function createServer({
               }
               res.write('data: '+JSON.stringify(event)+'\n\n');
             }
-            if(started)return res.end();
-            return send(res,503,{error:'provider_incomplete'});
+            if(!completed)throw Error('provider_incomplete');
+            if(!res.destroyed&&!res.writableEnded)res.end();
+            return;
           }catch(e){
+            const observedUsage={};
+            for(const key of ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens']){
+              const value=e.observedUsage?.[key];
+              if(Number.isSafeInteger(value)&&value>=0)observedUsage[key]=value;
+            }
+            const usage=Object.keys(observedUsage).length?observedUsage:undefined;
+            if(!completed){try{saveStreamOutcome({...receipt,state:'interrupted',observedUsage:usage});}catch{}}
             const allowed=new Set(['invalid_generation_request','model_not_enabled','job_budget_exceeded',
               'paid_ai_disabled','provider_not_configured','model_pricing_unavailable','config_unavailable',
               'provider_rate_limited','provider_timeout','provider_transport_failed',
@@ -158,9 +188,10 @@ export function createServer({
               'provider_permission_denied','provider_model_not_found','provider_unavailable',
               'provider_request_failed','provider_response_invalid','provider_incomplete','usage_logging_unavailable']);
             const error=allowed.has(e.message)?e.message:'provider_request_failed';
-            if(started){res.write('data: '+JSON.stringify({type:'error',error})+'\n\n');res.end();}
+            if(res.destroyed||res.writableEnded)return;
+            if(started){res.write('data: '+JSON.stringify({type:'error',error,usage})+'\n\n');res.end();}
             else return send(res,error==='provider_rate_limited'?429:
-              ['invalid_generation_request','model_not_enabled','job_budget_exceeded'].includes(error)?400:503,{error});
+              ['invalid_generation_request','model_not_enabled','job_budget_exceeded'].includes(error)?400:503,{error,usage});
           }finally{generationRunning=false;}
         }
         if (url.pathname==='/api/capabilities/ai/generate' && req.method==='POST') {
@@ -284,7 +315,13 @@ export function createServer({
       if(!fs.existsSync(target))return send(res,503,{error:'build_required',hint:'npm run build'});
       res.writeHead(200,{'Content-Type':mime[path.extname(target)]||'application/octet-stream','X-Content-Type-Options':'nosniff','Cache-Control':'no-store'});
       if(req.method==='HEAD')return res.end();fs.createReadStream(target).pipe(res);
-    } catch {send(res,500,{error:'internal_error'});}
+    } catch {
+      if(res.destroyed||res.writableEnded)return;
+      if(res.headersSent)res.end();
+      else send(res,500,{error:'internal_error'});
+    }
   });
+  server.once('close',()=>clearInterval(cleanup));
+  return server;
 }
 if (process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) createServer().listen(port,host,()=>console.log(`SyndaMorph POC listening at http://${host}:${port}`));

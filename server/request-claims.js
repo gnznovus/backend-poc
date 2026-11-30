@@ -5,10 +5,15 @@ import {fileURLToPath} from 'node:url';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const defaultDir=path.join(root,'.poc-private','request-claims');
-const requestDir=()=>process.env.SYNDAMORPH_POC_REQUEST_CLAIMS_DIR||defaultDir;
+export const requestDir=()=>process.env.SYNDAMORPH_POC_REQUEST_CLAIMS_DIR||defaultDir;
 const validId=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{2,63}$/.test(v);
-const validRequestId=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9-]{27,56}$/i.test(v);
+export const validRequestId=v=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9-]{27,56}$/i.test(v);
 const OPERATIONS=new Set(['ai.text','ai.generate','ai.generate-stream']);
+
+export function paidRequestIdentity(consumerId,requestId) {
+  if(!validId(consumerId)||!validRequestId(requestId))throw Error('invalid_request_identity');
+  return crypto.createHash('sha256').update(JSON.stringify([consumerId,requestId])).digest('hex');
+}
 
 /**
  * Write-ahead request claim: prevents accidentally repeating a potentially paid request
@@ -19,7 +24,7 @@ export function claimPaidRequest({consumerId,requestId,operation},{directory=req
   if(!validId(consumerId)||!validRequestId(requestId)||!OPERATIONS.has(operation)){
     throw Error('invalid_request_identity');
   }
-  const identity=crypto.createHash('sha256').update(JSON.stringify([consumerId,requestId])).digest('hex');
+  const identity=paidRequestIdentity(consumerId,requestId);
   const file=path.join(directory,identity+'.json');
   let fd;
   try{

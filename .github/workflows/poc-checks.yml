@@ -1,7 +1,7 @@
 name: POC checks
 on:
   push:
-    branches: [main, feat/shared-capability-migration-poc]
+    branches: [main, feat/shared-capability-migration-poc, feat/validator-transport-recovery]
   pull_request:
 jobs:
   node:

@@ -44,12 +44,11 @@ export async function* streamGeneration(input,{config,fetchImpl=fetch}={}) {
     while(true){
       const {done,value}=await reader.read();
       if(done)break;
-      buffer+=decoder.decode(value,{stream:true}).replace(/\r\n/g,'\n');
-      if(buffer.length>65536)throw Error('provider_response_invalid');
+      buffer=(buffer+decoder.decode(value,{stream:true})).replace(/\r\n/g,'\n');
       let end;
       while((end=buffer.indexOf('\n\n'))!==-1){
+        if(end>65536||++count>100000)throw Error('provider_response_invalid');
         const frame=buffer.slice(0,end);buffer=buffer.slice(end+2);
-        if(++count>100000)throw Error('provider_response_invalid');
         const lines=frame.split('\n').filter(x=>x.startsWith('data:')).map(x=>x.slice(5).trimStart());
         if(!lines.length)continue;
         let event;
@@ -69,9 +68,14 @@ export async function* streamGeneration(input,{config,fetchImpl=fetch}={}) {
         }else if(event.type==='message_stop')stopped=true;
         else if(event.type==='error')throw Error('provider_request_failed');
       }
+      if(buffer.length>65536)throw Error('provider_response_invalid');
     }
+    if(!started||!stopped||!stopReason)throw Error('provider_incomplete');
+  }catch(error){
+    // Counts observed before interruption are a lower bound. Final usage may be higher.
+    if(Object.keys(usage).length)error.observedUsage=usage;
+    throw error;
   }finally{try{await reader.cancel();}catch{}}
-  if(!started||!stopped||!stopReason)throw Error('provider_incomplete');
   const result={
     text,model,stopReason,
     usage:{inputTokens:usage.inputTokens||0,outputTokens:usage.outputTokens||0,

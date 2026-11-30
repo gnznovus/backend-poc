@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import {validRequestId} from './request-claims.js';
 import {fileURLToPath} from 'node:url';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
@@ -15,7 +16,7 @@ const checkedMoney=value=>isMoney(value)?value:0;
  * Durable POC event journal. Records usage only; never prompts, output, provider keys or images.
  * Not yet a reservation, account-wide spending limit, or multi-consumer billing ledger.
  */
-export function createUsageRecord({operation,result,consumerId='poc-consumer'}) {
+export function createUsageRecord({operation,result,consumerId='poc-consumer',requestId}) {
   if(typeof consumerId!=='string'||!/^[a-z][a-z0-9_-]{2,63}$/.test(consumerId)||
     !OPERATIONS.has(operation)||!result||typeof result!=='object'||
     !result.usage||typeof result.usage!=='object')throw Error('invalid_usage_event');
@@ -30,6 +31,7 @@ export function createUsageRecord({operation,result,consumerId='poc-consumer'}) 
   return {
     id:crypto.randomUUID(),at:new Date().toISOString(),consumer:consumerId,
     operation,provider:'anthropic',model,usage,
+    ...(validRequestId(requestId)?{requestId}:{}),
     metering:result.metering==='provider_reported'?'provider_reported':'unavailable',
     estimatedCostUsd:checkedMoney(result.estimatedCostUsd),
     reservedEstimateUsd:checkedMoney(result.reservedEstimateUsd),

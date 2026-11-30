@@ -32,6 +32,7 @@ export function requiredConsumerScope(path,method) {
   if(path==='/api/capabilities/ai/catalog'&&method==='GET')return 'catalog:read';
   if(path==='/api/capabilities/ai/settings'&&method==='GET')return 'catalog:read';
   if(path==='/api/capabilities/ai/usage'&&method==='GET')return 'usage:read';
+  if(/^\/api\/capabilities\/ai\/requests\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(path)&&method==='GET')return 'ai:execute';
   if(path==='/api/capabilities/browser/inspect'&&method==='POST')return 'browser:inspect';
   if(path.startsWith('/api/capabilities/capture/')&&
      captureCapabilityPath(path.slice('/api/capabilities/capture'.length),method))return 'source:capture';
