@@ -888,6 +888,16 @@ process.stdin.on('end', async () => {
                                 classes:[...el.classList].slice(0,12).map(name=>name.slice(0,64)),
                                 visible:r.width>0&&r.height>0&&el.checkVisibility({opacityProperty:true,visibilityProperty:true}),
                                 role:el.getAttribute('role')?.slice(0,80)??null,
+                                accessibility: (() => {
+                                    const attrs = Object.fromEntries(['aria-label','aria-labelledby','aria-describedby','aria-hidden','role','title','alt'].map(key=>[key,el.getAttribute(key)?.slice(0,512)??null]));
+                                    const refs = (attrs['aria-labelledby']||'').trim().split(/\s+/u).filter(Boolean);
+                                    const targets = refs.slice(0,16).map(id=>{
+                                        const target=document.getElementById(id);
+                                        return {id,found:target!==null,text:target===null?null:target.textContent.replace(/\s+/gu,' ').trim().slice(0,512)};
+                                    });
+                                    return {attributes:attrs,labelledBy:targets,labelledByTruncated:refs.length>16,
+                                        referencedLabelText:targets.length&&targets.every(t=>t.found)?targets.map(t=>t.text).join(' ').slice(0,512):null};
+                                })(),
                                 name:el.getAttribute('aria-label')?.slice(0,128)??null,
                                 href:href?.slice(0,300)??null,fragmentTarget,
                                 keyboardReachable:el.tabIndex>=0&&!el.matches(':disabled')&&!el.closest('[inert]'),
@@ -923,6 +933,61 @@ process.stdin.on('end', async () => {
                 });
                 if(fontFrame)snapshot.installedFonts={sha256:createHash('sha256').update(fontFrame.css).digest('hex'),
                     status:fontFrame.ready?'ready':'failed',loaded:fontFrame.loaded};
+                // Independent keyboard-tab focus evidence. Browser navigation
+                // never activates links; clear focus before screenshot capture.
+                const focusCandidates=await page.evaluate(()=>{
+                    const candidates=[...document.querySelectorAll(
+                        'a,area,button,input,select,textarea,summary,[tabindex],[contenteditable],audio[controls],video[controls]')];
+                    const indicator=el=>{
+                        const s=getComputedStyle(el);
+                        return [s.outlineStyle,s.outlineWidth,s.outlineColor,s.outlineOffset,s.boxShadow];
+                    };
+                    const before=new Map(candidates.map((el,index)=>[el,{index,indicator:indicator(el)}]));
+                    const priorTabIndex=document.body.getAttribute('tabindex');
+                    document.body.setAttribute('tabindex','-1');
+                    document.body.focus();
+                    window.__smKeyboardInspection={before,indicator,priorTabIndex};
+                    return candidates.length;
+                });
+                const keyboardFocus=[];
+                const observed=new Set();
+                try {
+                    for(let step=0;step<=focusCandidates;step++){
+                        await page.keyboard.press('Tab');
+                        const proof=await page.evaluate(()=>{
+                            const el=document.activeElement;
+                            const {before,indicator}=window.__smKeyboardInspection;
+                            const original=before.get(el);
+                            if(!original)return null;
+                            const current=indicator(el);
+                            const [style,width,color,,shadow]=current;
+                            const outline=parseFloat(width)>0&&!['none','hidden'].includes(style)&&
+                                !['transparent','rgba(0, 0, 0, 0)'].includes(color);
+                            const visible=el.matches(':focus-visible');
+                            const changed=current.some((value,index)=>value!==original.indicator[index]);
+                            const normalize=value=>(value||'').trim().replace(/\s+/gu,' ').slice(0,160);
+                            return {index:original.index,tag:el.tagName,
+                                node:(el.getAttribute('data-sm-node')||el.parentElement?.getAttribute('data-sm-node')||'').slice(0,128),
+                                href:el.getAttribute('href')?.slice(0,300)||null,
+                                text:normalize(el.textContent),keyboardFocused:true,
+                                focusVisible:visible,indicatorVisible:visible&&changed&&(outline||shadow!=='none')};
+                        });
+                        // Once focus leaves the document or revisits a control,
+                        // this isolated document's Tab order has been traversed.
+                        if(!proof||observed.has(proof.index))break;
+                        observed.add(proof.index);
+                        keyboardFocus.push(proof);
+                    }
+                } finally {
+                    await page.evaluate(()=>{
+                        const {priorTabIndex}=window.__smKeyboardInspection;
+                        if(priorTabIndex===null)document.body.removeAttribute('tabindex');
+                        else document.body.setAttribute('tabindex',priorTabIndex);
+                        document.activeElement?.blur();
+                        delete window.__smKeyboardInspection;
+                    });
+                }
+                snapshot.keyboardFocus=keyboardFocus;
                 await a11yPage.setViewportSize({width,height:HEIGHT});
                 await waitForInstalledFonts(a11yPage);
                 if(snapshot.literal) snapshot.literal.scrollStrips=snapshot.literal.scrollStrips.map(strip=>strip===null?null:{

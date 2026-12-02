@@ -1,6 +1,7 @@
 'use strict';
 
 const PROTOCOL = 2;
+const CAPABILITIES = Object.freeze({ keyboardFocus: 1 });
 const DEFAULT_VIEWPORTS = [1440, 768, 375];
 const MAX_VIEWPORTS = 5;
 const HEIGHT = 900;
@@ -26,5 +27,5 @@ function validViewports(widths) {
         new Set(widths).size === widths.length && widths.every(width => Number.isInteger(width) && width >= 320 && width <= 1920);
 }
 
-module.exports = { PROTOCOL, DEFAULT_VIEWPORTS, HEIGHT, PAGE_RASTER_PROFILE, MAX_JPEG, MAX_SCREENSHOT, MAX_METADATA,
+module.exports = { PROTOCOL, CAPABILITIES, DEFAULT_VIEWPORTS, HEIGHT, PAGE_RASTER_PROFILE, MAX_JPEG, MAX_SCREENSHOT, MAX_METADATA,
     MAX_RESPONSE, MAX_COMPARE_REQUEST, RendererError, validViewports };

@@ -12,7 +12,7 @@ const { validOfferFrame } = require('./check-offer');
 const { validFirstFold } = require('./check-first-fold');
 const { validFooterFrames } = require('./check-footer');
 const { validNewsletterFrames } = require('./check-newsletter');
-const { PROTOCOL, DEFAULT_VIEWPORTS, MAX_RESPONSE, MAX_COMPARE_REQUEST,
+const { PROTOCOL, CAPABILITIES, DEFAULT_VIEWPORTS, MAX_RESPONSE, MAX_COMPARE_REQUEST,
     MAX_SCREENSHOT, PAGE_RASTER_PROFILE, RendererError, validViewports } = require('./inspection-contract');
 
 const MAX_HTML = 2 * 1024 * 1024;
@@ -21,7 +21,7 @@ const INSPECT_TIMEOUT = 60000;
 const build = ['server.js', 'render-worker.js', 'worker-env.js', 'compare.js', 'check-header.js', 'check-offer.js', 'check-first-fold.js', 'check-footer.js', 'check-newsletter.js', 'inspection-contract.js', 'package.json']
     .reduce((hash, file) => hash.update(readFileSync(join(__dirname, file))).update('\0'), createHash('sha256')).digest('hex');
 const diagnostic = { service: 'syndamorph-renderer', inspectionProtocol: PROTOCOL, build,
-    maxResponseBytes: MAX_RESPONSE, maxScreenshotBytes: MAX_SCREENSHOT };
+    maxResponseBytes: MAX_RESPONSE, maxScreenshotBytes: MAX_SCREENSHOT, capabilities: CAPABILITIES };
 const workerErrors = {
     browser_timeout: 504, browser_crash: 503, worker_failure: 502,
     screenshot_limit: 507, evidence_limit: 507, source_frame_unavailable: 422,
